@@ -635,9 +635,10 @@ async def run_test(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
+    manual: bool = False,
     ctx: Context = None,
 ) -> str:
-    """Execute tests and start a test run group."""
+    """Execute tests and start a test run group; manual=True makes each a manual run for you, emailed, not awaited."""
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -656,6 +657,8 @@ async def run_test(
             environment=environment,
             tags=tags,
             notification_channels=notification_channels,
+            # Sent only when asked, so older SDKs without the option keep working.
+            **({"manual": True} if manual else {}),
         )
 
         if ctx:
@@ -700,6 +703,8 @@ async def list_test_runs(
                     "name": run.name,
                     "status": run.status,
                     "test": run.test,
+                    "executor": getattr(run, "executor", None),
+                    "assignee": getattr(run, "assignee", None),
                     "start_time": str(getattr(run, "start_time", None)),
                     "end_time": str(getattr(run, "end_time", None)),
                     "created": str(run.created),
@@ -1072,9 +1077,10 @@ async def create_test_suite_run(
     input_values: dict[str, Any] | None = None,
     environment: str | None = None,
     notification_channels: list[str] | None = None,
+    manual: bool = False,
     ctx: Context = None,
 ) -> str:
-    """Create a new test suite run in lenient mode."""
+    """Create a new test suite run in lenient mode; manual=True makes every test a manual run for you, emailed."""
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -1091,6 +1097,7 @@ async def create_test_suite_run(
             input_values=input_values,
             environment=environment,
             notification_channels=notification_channels,
+            **({"manual": True} if manual else {}),
         )
 
         if ctx:
