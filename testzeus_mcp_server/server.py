@@ -51,7 +51,10 @@ mcp = FastMCP(
         "Magic Test. When verify fails, read failed_steps[].failure (or get_test_blocks "
         "blocks[].authoring_progress.failure), fix the step in plain English with "
         "update_test_blocks_step or add_test_blocks_step, and verify again. Do not write step "
-        "code to force a pass."
+        "code to force a pass. Write each browser step as one action (one click, one field, "
+        "one check), as the Test Blocks builder requires. When verify returns status "
+        "split_review, resolve each held step with apply_test_blocks_split (preferred), a "
+        "one-action rewording, or dismiss_test_blocks_split, then verify again."
     ),
 )
 
@@ -494,6 +497,9 @@ async def add_test_blocks_step(
 ) -> str:
     """Add one step. Without source, code is generated from instruction when the test is verified.
 
+    A browser step is one action, as in the builder: "Click New", not
+    "Create an Account and save it".
+
     request is the typed form for soql/apex/http, e.g.
     {"query": "SELECT Id FROM Account", "outputName": "accounts"}.
     """
@@ -604,13 +610,24 @@ async def verify_test_blocks(
     The worker leases a browser when a browser step needs one. A failed step is listed in
     failed_steps with failure.headline (what went wrong) and recommendation (how to
     fix): fix it in plain English, then verify again.
+
+    Each plain-language browser step must be one action, as the builder requires. Steps are
+    checked first; if any is more than one action nothing runs and the result is
+    {"status": "split_review", "held_steps": [...]}, each with the suggested candidates.
+    Resolve each with apply_test_blocks_split, a one-action rewording, or
+    dismiss_test_blocks_split, then verify again.
     Default wait is 90s; use wait=false and poll get_test_blocks if the client times out sooner.
     """
     if timeout < 0:
         return "Error: timeout must be >= 0"
 
     async def operation(tb):
-        started = await tb.verify(test_id, through_step_id=through_step_id)
+        try:
+            started = await tb.verify(test_id, through_step_id=through_step_id)
+        except Exception as exc:  # SplitReviewRequired: steps that are more than one action
+            if getattr(exc, "held", None) is None:
+                raise
+            return test_blocks_ops.split_review_result(exc.held)
         if not wait or started.get("status") == "already_current":
             return started
         await tb.wait_for_verify(test_id, timeout=timeout)
@@ -618,6 +635,42 @@ async def verify_test_blocks(
         return test_blocks_ops.verify_summary(payload)
 
     return await _tb_call(ctx, f"Verified Test Blocks test {test_id}", operation, compact=False)
+
+
+@mcp.tool()
+async def apply_test_blocks_split(
+    test_id: str,
+    step_id: str,
+    candidate_ids: list[str] | None = None,
+    ctx: Context = None,
+) -> str:
+    """Replace a step verify held for being more than one action with its suggested steps.
+
+    Uses every suggested candidate unless candidate_ids names some (ids from held_steps).
+    """
+    return await _tb_call(
+        ctx,
+        f"Split step {step_id}",
+        lambda tb: _then_get(tb, test_id, tb.apply_split(test_id, step_id, candidate_ids)),
+    )
+
+
+@mcp.tool()
+async def dismiss_test_blocks_split(test_id: str, step_id: str, ctx: Context = None) -> str:
+    """Keep a held step as one step on purpose (the builder's "keep as is").
+
+    Verify can then run it.
+    """
+    return await _tb_call(
+        ctx,
+        f"Kept step {step_id}",
+        lambda tb: _then_get(tb, test_id, tb.dismiss_split(test_id, step_id)),
+    )
+
+
+async def _then_get(tb, test_id: str, change):
+    await change
+    return await tb.get(test_id)
 
 
 @mcp.tool()

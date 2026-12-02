@@ -168,3 +168,76 @@ class TestServerSurface:
         assert "async def live_run_test_blocks" in content
         assert "async def get_test_blocks_run_status" in content
         assert "builder_status" in content
+
+
+class TestSplitReview:
+    """verify_test_blocks holds steps that are more than one browser action, as the builder does."""
+
+    HELD = [
+        {
+            "step_id": "a",
+            "label": "Create an account and save it",
+            "status": "pending",
+            "reason": "Two actions",
+            "candidates": [{"id": "c1", "label": "Create", "instruction": "Click New"}],
+        }
+    ]
+
+    def _call(self, tool, tb, **kwargs):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+
+        from testzeus_mcp_server import server
+
+        with (
+            patch.object(server, "ensure_authenticated", AsyncMock(return_value=True)),
+            patch.object(server, "_tb", lambda: tb),
+        ):
+            return asyncio.run(getattr(server, tool)(**kwargs))
+
+    def test_verify_returns_split_review(self):
+        import json
+        from unittest.mock import AsyncMock
+
+        class Held(ValueError):
+            held = self.HELD
+
+        tb = SimpleNamespace(
+            verify=AsyncMock(side_effect=Held("held")), wait_for_verify=AsyncMock()
+        )
+        result = json.loads(self._call("verify_test_blocks", tb, test_id="t1"))
+        assert result["status"] == "split_review"
+        assert result["held_steps"] == self.HELD
+        assert "apply_test_blocks_split" in result["message"]
+        tb.wait_for_verify.assert_not_awaited()
+
+    def test_verify_other_errors_stay_errors(self):
+        from unittest.mock import AsyncMock
+
+        tb = SimpleNamespace(verify=AsyncMock(side_effect=ValueError("boom")))
+        assert self._call("verify_test_blocks", tb, test_id="t1") == "Error: boom"
+
+    def test_apply_and_dismiss(self):
+        from unittest.mock import AsyncMock
+
+        payload = {"id": "t1", "blocks": [], "block_graph": {}}
+        tb = SimpleNamespace(
+            apply_split=AsyncMock(), dismiss_split=AsyncMock(), get=AsyncMock(return_value=payload)
+        )
+        self._call("apply_test_blocks_split", tb, test_id="t1", step_id="a", candidate_ids=["c1"])
+        tb.apply_split.assert_awaited_once_with("t1", "a", ["c1"])
+        self._call("dismiss_test_blocks_split", tb, test_id="t1", step_id="a")
+        tb.dismiss_split.assert_awaited_once_with("t1", "a")
+
+
+def test_summarize_builder_lists_steps_in_run_order():
+    graph = {
+        "scope": {
+            "entryBoxId": "a",
+            "boxes": [{"id": "a"}, {"id": "b"}],
+            "connections": [{"id": "e", "from": "a", "to": "b"}],
+        }
+    }
+    blocks = [{"id": "b", "label": "B"}, {"id": "a", "label": "A"}]
+    payload = {"block_graph": graph, "blocks": blocks}
+    assert [step["id"] for step in summarize_builder(payload)["steps"]] == ["a", "b"]

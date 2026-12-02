@@ -75,8 +75,11 @@ def test_identity(test: Any) -> dict[str, Any]:
 
 
 def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
-    """Compact mutation response: ids, status, ordered steps, validation errors."""
-    blocks = payload.get("blocks") or []
+    """Compact mutation response: ids, status, steps in run order, validation errors."""
+    from testzeus_sdk.managers.test_blocks_manager import ordered_steps
+
+    # Run order comes from the graph; blocks are in record order (a split's new steps land last).
+    blocks = ordered_steps(payload) if payload.get("block_graph") else payload.get("blocks") or []
     steps = []
     for block in blocks:
         if str(block.get("kind") or "intent") not in ("", "intent"):
@@ -145,6 +148,19 @@ def verify_summary(payload: dict[str, Any]) -> dict[str, Any]:
     summary["status"] = "failed" if failed else "verified"
     summary["failed_steps"] = failed
     return summary
+
+
+def split_review_result(held: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verify held: these browser steps are more than one action each, so nothing ran."""
+    return {
+        "status": "split_review",
+        "message": (
+            "Each browser step must be one action, so verify did not start. For each held step, "
+            "apply its split (apply_test_blocks_split), reword it as one action, or keep it "
+            "(dismiss_test_blocks_split); then verify again."
+        ),
+        "held_steps": held,
+    }
 
 
 def validate_step_type(step_type: str | None) -> str | None:
