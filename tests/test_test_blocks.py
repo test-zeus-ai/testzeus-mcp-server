@@ -147,6 +147,12 @@ class TestHelpers:
             "explained": False,
         }
         assert step_failure({}) is None
+        # Seen live: an edited (stale) step that has not failed carries progress, not a reason.
+        progress = {"phase": "running", "message": "Finished this action"}
+        assert step_failure({"authoring_progress": progress}) is None
+        assert step_failure({"authoring_progress": {"phase": "help", "message": "Total is 0"}}) == {
+            "headline": "Total is 0"
+        }
 
 
 class TestServerSurface:

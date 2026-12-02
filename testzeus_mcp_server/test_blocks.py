@@ -119,7 +119,10 @@ def step_failure(block: dict[str, Any]) -> dict[str, Any] | None:
     """
     progress = block.get("authoring_progress") or {}
     failure = progress.get("failure") or {}
-    headline = failure.get("headline") or failure.get("what_happened") or progress.get("message")
+    # A step's message is its reason only while it waits for help; otherwise it is
+    # progress ("Finished this action").
+    message = progress.get("message") if progress.get("phase") == "help" else None
+    headline = failure.get("headline") or failure.get("what_happened") or message
     if not failure and not headline:
         return None
     found = {
