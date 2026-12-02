@@ -40,7 +40,20 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 # Create the FastMCP server
-mcp = FastMCP("TestZeus MCP Server")
+mcp = FastMCP(
+    "TestZeus MCP Server",
+    instructions=(
+        "Creating a test: Test Blocks is the default. When the user asks to create, write, or "
+        "add a test or test case and does not name Gherkin, use create_test_blocks, "
+        "add_test_blocks_step (plain-English instruction, no source), verify_test_blocks, "
+        "save_test_blocks, then live_run_test_blocks. Do not ask which kind. Use create_test or"
+        " generate_test only when the user names Gherkin, a feature file, Given/When/Then, or "
+        "Magic Test. When verify fails, read failed_steps[].failure (or get_test_blocks "
+        "blocks[].authoring_progress.failure), fix the step in plain English with "
+        "update_test_blocks_step or add_test_blocks_step, and verify again. Do not write step "
+        "code to force a pass."
+    ),
+)
 
 # Global client instance
 testzeus_client: TestZeusClient | None = None
@@ -209,10 +222,11 @@ async def create_test(
     execution_mode: Literal["lenient", "strict"] = "lenient",
     ctx: Context = None,
 ) -> str:
-    """Create a Gherkin (Hercules) test in TestZeus.
+    """Create a Gherkin (Hercules) test in TestZeus. Only when the user asks for Gherkin.
 
+    Test Blocks is the default for a new test: unless the user names Gherkin, a feature file,
+    or Given/When/Then, use create_test_blocks instead.
     testing_type defaults to 'web'. When set to 'mobile', an environment reference is required.
-    For a step-based Test Blocks test (Playwright / tz Python), use create_test_blocks instead.
     """
     if testing_type == "mobile" and not environment:
         return "Error: environment is required when testing_type is 'mobile'"
@@ -435,6 +449,7 @@ async def create_test_blocks(
 ) -> str:
     """Create an empty Test Blocks test (ordered Playwright / tz Python steps).
 
+    Use this for any new test unless the user asks for Gherkin.
     Do not use create_test for this: that path requires a Gherkin feature.
     After create, set environment_url_key via update_test_blocks_config,
     add steps, verify, save, then live_run_test_blocks.
@@ -586,7 +601,9 @@ async def verify_test_blocks(
 ) -> str:
     """Run steps in order so they can be saved.
 
-    The worker leases a browser when a browser step needs one.
+    The worker leases a browser when a browser step needs one. A failed step is listed in
+    failed_steps with failure.headline / what_happened / recommendation: fix it in plain
+    English, then verify again.
     Default wait is 90s; use wait=false and poll get_test_blocks if the client times out sooner.
     """
     if timeout < 0:
@@ -4710,7 +4727,10 @@ async def generate_test(
     submit: bool = True,
     ctx: Context = None,
 ) -> str:
-    """Generate test case(s) from a natural-language prompt using the TestZeus AI generator.
+    """Generate Gherkin test case(s) from a natural-language prompt using the TestZeus AI generator.
+
+    Only when the user asks for Gherkin or Magic Test; a new test is a Test Blocks test
+    (create_test_blocks).
 
     Creates a tests_ai_generator record; with submit=True the platform runs generation.
     """

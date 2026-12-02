@@ -107,11 +107,30 @@ def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def step_failure(block: dict[str, Any]) -> dict[str, Any] | None:
+    """Why a step failed to verify (what the UI shows), or None when it has no failure."""
+    progress = block.get("authoring_progress") or {}
+    failure = progress.get("failure") or {}
+    cause = failure.get("cause") or {}
+    found = {
+        "headline": failure.get("headline") or failure.get("error") or progress.get("message"),
+        "what_happened": failure.get("what_happened"),
+        "recommendation": failure.get("recommendation"),
+        "page_url": cause.get("page_url"),
+    }
+    found = {key: value for key, value in found.items() if value}
+    return found or None
+
+
 def verify_summary(payload: dict[str, Any]) -> dict[str, Any]:
     summary = summarize_builder(payload)
-    failed = [
-        step for step in summary["steps"] if step["verification"] not in RUNNABLE_VERIFICATION
-    ]
+    by_id = {block.get("id"): block for block in payload.get("blocks") or []}
+    failed = []
+    for step in summary["steps"]:
+        if step["verification"] in RUNNABLE_VERIFICATION:
+            continue
+        failure = step_failure(by_id.get(step["id"]) or {})
+        failed.append({**step, "failure": failure} if failure else step)
     summary["status"] = "failed" if failed else "verified"
     summary["failed_steps"] = failed
     return summary

@@ -99,12 +99,53 @@ class TestHelpers:
         assert "UNVERIFIED" in summary["errors"][0]
         assert verify_summary(payload)["status"] == "failed"
 
+    def test_verify_summary_says_why_a_step_failed(self):
+        payload = {
+            "id": "t1",
+            "blocks": [
+                {
+                    "id": "a",
+                    "kind": "intent",
+                    "label": "Check the heading",
+                    "implementation": {"verificationStatus": "awaiting_authoring_help"},
+                    "authoring": {"isAssert": True},
+                    "authoring_progress": {
+                        "failure": {
+                            "headline": "Expected page heading 'Example Domain'",
+                            "what_happened": "Tried to check the heading; it is not on the page.",
+                            "recommendation": "Compare the expected value with the page.",
+                            "cause": {
+                                "failed_source": "assert heading.count() > 0",
+                                "page_url": "https://example.com/",
+                            },
+                        }
+                    },
+                },
+                {
+                    "id": "b",
+                    "kind": "intent",
+                    "label": "two",
+                    "implementation": {},
+                    "authoring": {},
+                },
+            ],
+        }
+        failed = verify_summary(payload)["failed_steps"]
+        assert failed[0]["failure"] == {
+            "headline": "Expected page heading 'Example Domain'",
+            "what_happened": "Tried to check the heading; it is not on the page.",
+            "recommendation": "Compare the expected value with the page.",
+            "page_url": "https://example.com/",
+        }
+        assert "failure" not in failed[1]
+
 
 class TestServerSurface:
     def test_create_test_points_at_test_blocks(self):
         with open("testzeus_mcp_server/server.py") as f:
             content = f.read()
         assert "create_test_blocks instead" in content
+        assert "Test Blocks is the default" in content
         assert "async def create_test_blocks" in content
         assert "async def add_test_blocks_step" in content
         assert "async def verify_test_blocks" in content
