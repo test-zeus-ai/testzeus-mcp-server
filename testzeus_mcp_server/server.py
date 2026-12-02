@@ -602,8 +602,8 @@ async def verify_test_blocks(
     """Run steps in order so they can be saved.
 
     The worker leases a browser when a browser step needs one. A failed step is listed in
-    failed_steps with failure.headline / what_happened / recommendation: fix it in plain
-    English, then verify again.
+    failed_steps with failure.headline (what went wrong) and recommendation (how to
+    fix): fix it in plain English, then verify again.
     Default wait is 90s; use wait=false and poll get_test_blocks if the client times out sooner.
     """
     if timeout < 0:

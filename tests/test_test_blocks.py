@@ -133,11 +133,20 @@ class TestHelpers:
         failed = verify_summary(payload)["failed_steps"]
         assert failed[0]["failure"] == {
             "headline": "Expected page heading 'Example Domain'",
-            "what_happened": "Tried to check the heading; it is not on the page.",
             "recommendation": "Compare the expected value with the page.",
-            "page_url": "https://example.com/",
         }
         assert "failure" not in failed[1]
+
+    def test_a_failure_with_no_words_reads_like_the_builder(self):
+        from testzeus_mcp_server.test_blocks import step_failure
+
+        # Customer tokens never get raw_error/cause (gateway-pb#880); if they came, stay unshown.
+        failure = {"explained": False, "raw_error": "Timeout 5000ms", "cause": {"kind": "deadline"}}
+        assert step_failure({"authoring_progress": {"failure": failure}}) == {
+            "headline": "This step did not finish as expected.",
+            "explained": False,
+        }
+        assert step_failure({}) is None
 
 
 class TestServerSurface:

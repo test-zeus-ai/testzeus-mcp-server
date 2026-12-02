@@ -107,19 +107,27 @@ def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# What the builder shows for a failure with no words for it (testzeus-hercules-uix stepFailureCopy).
+UNEXPLAINED = "This step did not finish as expected."
+
+
 def step_failure(block: dict[str, Any]) -> dict[str, Any] | None:
-    """Why a step failed to verify (what the UI shows), or None when it has no failure."""
+    """Why a step failed to verify, as the builder shows it, or None when it has no failure.
+
+    headline is what went wrong and recommendation how to fix it, both written by the model.
+    How the step was run (raw error, cause, trace) is internal and not passed on.
+    """
     progress = block.get("authoring_progress") or {}
     failure = progress.get("failure") or {}
-    cause = failure.get("cause") or {}
+    headline = failure.get("headline") or failure.get("what_happened") or progress.get("message")
+    if not failure and not headline:
+        return None
     found = {
-        "headline": failure.get("headline") or failure.get("error") or progress.get("message"),
-        "what_happened": failure.get("what_happened"),
+        "headline": headline or UNEXPLAINED,
         "recommendation": failure.get("recommendation"),
-        "page_url": cause.get("page_url"),
+        "explained": failure.get("explained"),
     }
-    found = {key: value for key, value in found.items() if value}
-    return found or None
+    return {key: value for key, value in found.items() if value is not None and value != ""}
 
 
 def verify_summary(payload: dict[str, Any]) -> dict[str, Any]:
