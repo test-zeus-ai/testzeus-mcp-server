@@ -241,3 +241,40 @@ def test_summarize_builder_lists_steps_in_run_order():
     blocks = [{"id": "b", "label": "B"}, {"id": "a", "label": "A"}]
     payload = {"block_graph": graph, "blocks": blocks}
     assert [step["id"] for step in summarize_builder(payload)["steps"]] == ["a", "b"]
+
+
+def test_summarize_builder_shows_assert_mode():
+    blocks = [
+        {"id": "a", "authoring": {"isAssert": True, "assertMode": "soft"}},
+        {"id": "b", "authoring": {"isAssert": True}},
+        {"id": "c", "authoring": {}},
+    ]
+    steps = summarize_builder({"blocks": blocks})["steps"]
+    assert [step["assert_mode"] for step in steps] == ["soft", "hard", None]
+
+
+def test_assert_mode_reaches_the_sdk():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    from testzeus_mcp_server import server
+
+    tb = SimpleNamespace(
+        add_step=AsyncMock(return_value={}), update_step=AsyncMock(return_value={})
+    )
+    with (
+        patch.object(server, "ensure_authenticated", AsyncMock(return_value=True)),
+        patch.object(server, "_tb", lambda: tb),
+    ):
+        asyncio.run(server.add_test_blocks_step(test_id="t1", instruction="x", assert_mode="soft"))
+        asyncio.run(server.add_test_blocks_step(test_id="t1", instruction="y"))
+        asyncio.run(server.update_test_blocks_step(test_id="t1", step_id="a", assert_mode="hard"))
+        refused = asyncio.run(
+            server.update_test_blocks_step(
+                test_id="t1", step_id="a", assert_mode="soft", is_assert=False
+            )
+        )
+    assert tb.add_step.await_args_list[0].kwargs["assert_mode"] == "soft"
+    assert "assert_mode" not in tb.add_step.await_args_list[1].kwargs
+    assert tb.update_step.await_args.kwargs["assert_mode"] == "hard"
+    assert refused.startswith("Error: assert_mode is only for checks")

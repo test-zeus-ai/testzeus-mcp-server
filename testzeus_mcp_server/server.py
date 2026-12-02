@@ -493,12 +493,16 @@ async def add_test_blocks_step(
     is_assert: bool = False,
     target_org: str | None = None,
     prepend: bool = False,
+    assert_mode: Literal["hard", "soft"] | None = None,
     ctx: Context = None,
 ) -> str:
     """Add one step. Without source, code is generated from instruction when the test is verified.
 
     A browser step is one action, as in the builder: "Click New", not
     "Create an Account and save it".
+
+    is_assert makes the step a check. assert_mode says what a failed check does to a run:
+    hard (default) stops it, soft records the failure and goes on. assert_mode implies a check.
 
     request is the typed form for soql/apex/http, e.g.
     {"query": "SELECT Id FROM Account", "outputName": "accounts"}.
@@ -523,6 +527,7 @@ async def add_test_blocks_step(
             is_assert=is_assert,
             target_org=target_org,
             prepend=prepend,
+            **({"assert_mode": assert_mode} if assert_mode else {}),
         ),
     )
 
@@ -538,13 +543,20 @@ async def update_test_blocks_step(
     request: dict[str, Any] | None = None,
     is_assert: bool | None = None,
     target_org: str | None = None,
+    assert_mode: Literal["hard", "soft"] | None = None,
     ctx: Context = None,
 ) -> str:
-    """Edit a step. Changing source marks it unverified; verify again before saving."""
+    """Edit a step. Changing source marks it unverified; verify again before saving.
+
+    assert_mode (hard or soft) makes the step a check with that mode; is_assert=false makes it
+    an action again.
+    """
     try:
         test_blocks_ops.validate_step_type(step_type)
     except ValueError as exc:
         return f"Error: {exc}"
+    if assert_mode and is_assert is False:
+        return "Error: assert_mode is only for checks; drop it or leave is_assert unset"
     return await _tb_call(
         ctx,
         f"Updated step {step_id}",
@@ -558,6 +570,7 @@ async def update_test_blocks_step(
             request=request,
             is_assert=is_assert,
             target_org=target_org,
+            **({"assert_mode": assert_mode} if assert_mode else {}),
         ),
     )
 

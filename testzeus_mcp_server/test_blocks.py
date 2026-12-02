@@ -74,6 +74,14 @@ def test_identity(test: Any) -> dict[str, Any]:
     }
 
 
+def assert_mode_of(block: dict[str, Any]) -> str | None:
+    """hard or soft for a check (hard when unset, as the builder reads it); None for an action."""
+    authoring = block.get("authoring") or {}
+    if authoring.get("isAssert") is not True:
+        return None
+    return "soft" if authoring.get("assertMode") == "soft" else "hard"
+
+
 def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
     """Compact mutation response: ids, status, steps in run order, validation errors."""
     from testzeus_sdk.managers.test_blocks_manager import ordered_steps
@@ -92,6 +100,7 @@ def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
                 "verification": (block.get("implementation") or {}).get("verificationStatus")
                 or "unverified",
                 "assert": bool((block.get("authoring") or {}).get("isAssert")),
+                "assert_mode": assert_mode_of(block),
             }
         )
     validation = payload.get("validation") or {}
