@@ -74,9 +74,20 @@ def test_identity(test: Any) -> dict[str, Any]:
     }
 
 
+def assert_mode_of(block: dict[str, Any]) -> str | None:
+    """hard or soft for a check (hard when unset, as the builder reads it); None for an action."""
+    authoring = block.get("authoring") or {}
+    if authoring.get("isAssert") is not True:
+        return None
+    return "soft" if authoring.get("assertMode") == "soft" else "hard"
+
+
 def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
-    """Compact mutation response: ids, status, ordered steps, validation errors."""
-    blocks = payload.get("blocks") or []
+    """Compact mutation response: ids, status, steps in run order, validation errors."""
+    from testzeus_sdk.managers.test_blocks_manager import ordered_steps
+
+    # Run order comes from the graph; blocks are in record order (a split's new steps land last).
+    blocks = ordered_steps(payload) if payload.get("block_graph") else payload.get("blocks") or []
     steps = []
     for block in blocks:
         if str(block.get("kind") or "intent") not in ("", "intent"):
@@ -89,6 +100,7 @@ def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
                 "verification": (block.get("implementation") or {}).get("verificationStatus")
                 or "unverified",
                 "assert": bool((block.get("authoring") or {}).get("isAssert")),
+                "assert_mode": assert_mode_of(block),
             }
         )
     validation = payload.get("validation") or {}
@@ -107,14 +119,57 @@ def summarize_builder(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# What the builder shows for a failure with no words for it (testzeus-hercules-uix stepFailureCopy).
+UNEXPLAINED = "This step did not finish as expected."
+
+
+def step_failure(block: dict[str, Any]) -> dict[str, Any] | None:
+    """Why a step failed to verify, as the builder shows it, or None when it has no failure.
+
+    headline is what went wrong and recommendation how to fix it, both written by the model.
+    How the step was run (raw error, cause, trace) is internal and not passed on.
+    """
+    progress = block.get("authoring_progress") or {}
+    failure = progress.get("failure") or {}
+    # A step's message is its reason only while it waits for help; otherwise it is
+    # progress ("Finished this action").
+    message = progress.get("message") if progress.get("phase") == "help" else None
+    headline = failure.get("headline") or failure.get("what_happened") or message
+    if not failure and not headline:
+        return None
+    found = {
+        "headline": headline or UNEXPLAINED,
+        "recommendation": failure.get("recommendation"),
+        "explained": failure.get("explained"),
+    }
+    return {key: value for key, value in found.items() if value is not None and value != ""}
+
+
 def verify_summary(payload: dict[str, Any]) -> dict[str, Any]:
     summary = summarize_builder(payload)
-    failed = [
-        step for step in summary["steps"] if step["verification"] not in RUNNABLE_VERIFICATION
-    ]
+    by_id = {block.get("id"): block for block in payload.get("blocks") or []}
+    failed = []
+    for step in summary["steps"]:
+        if step["verification"] in RUNNABLE_VERIFICATION:
+            continue
+        failure = step_failure(by_id.get(step["id"]) or {})
+        failed.append({**step, "failure": failure} if failure else step)
     summary["status"] = "failed" if failed else "verified"
     summary["failed_steps"] = failed
     return summary
+
+
+def split_review_result(held: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verify held: these browser steps are more than one action each, so nothing ran."""
+    return {
+        "status": "split_review",
+        "message": (
+            "Each browser step must be one action, so verify did not start. For each held step, "
+            "apply its split (apply_test_blocks_split), reword it as one action, or keep it "
+            "(dismiss_test_blocks_split); then verify again."
+        ),
+        "held_steps": held,
+    }
 
 
 def validate_step_type(step_type: str | None) -> str | None:
