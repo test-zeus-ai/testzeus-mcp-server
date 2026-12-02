@@ -25,10 +25,11 @@ import json
 import logging
 import os
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from dotenv import load_dotenv
 from mcp.server.fastmcp import Context, FastMCP
+from pydantic import Field
 from testzeus_sdk.client import TestZeusClient
 
 from testzeus_mcp_server import test_blocks as test_blocks_ops
@@ -41,6 +42,20 @@ load_dotenv()
 
 # Create the FastMCP server
 mcp = FastMCP("TestZeus MCP Server")
+
+# A manual run waits for a person, so agents must not poll it as if it were automated.
+ManualRun = Annotated[
+    bool,
+    Field(
+        description="If true, every test becomes a manual run assigned to you (the authenticated "
+        "user), who is emailed. A human tester must complete it in the TestZeus UI; it is not "
+        "awaited and never finishes by itself."
+    ),
+]
+MANUAL_RUN_NOTE = (
+    "This is a manual run: a person must complete it in the TestZeus UI (you were emailed); "
+    "it will not finish by itself, so do not wait for it."
+)
 
 # Global client instance
 testzeus_client: TestZeusClient | None = None
@@ -635,10 +650,10 @@ async def run_test(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
-    manual: bool = False,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Execute tests and start a test run group; manual=True makes each a manual run for you, emailed, not awaited."""
+    """Execute tests and start a test run group; manual=True needs a human to finish each run."""
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -657,14 +672,17 @@ async def run_test(
             environment=environment,
             tags=tags,
             notification_channels=notification_channels,
-            # Sent only when asked, so older SDKs without the option keep working.
+            # Sent only when asked, so the default call is unchanged.
             **({"manual": True} if manual else {}),
         )
 
         if ctx:
             await ctx.info(f"Started test run for test: {name}")
 
-        return f"Successfully started test run '{group.name}' with ID: {group.id}"
+        started = f"Successfully started test run '{group.name}' with ID: {group.id}"
+        if manual:
+            return f"{started}. {MANUAL_RUN_NOTE}"
+        return started
     except Exception as e:
         error_msg = f"Error running test: {str(e)}"
         if ctx:
@@ -1077,10 +1095,10 @@ async def create_test_suite_run(
     input_values: dict[str, Any] | None = None,
     environment: str | None = None,
     notification_channels: list[str] | None = None,
-    manual: bool = False,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create a new test suite run in lenient mode; manual=True makes every test a manual run for you, emailed."""
+    """Create a lenient test suite run; manual=True needs a human to finish it (not awaited)."""
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -1103,7 +1121,10 @@ async def create_test_suite_run(
         if ctx:
             await ctx.info(f"Created test suite run: {name}")
 
-        return f"Successfully created test suite run '{name}' with ID: {run.id}"
+        created = f"Successfully created test suite run '{name}' with ID: {run.id}"
+        if manual:
+            return f"{created}. {MANUAL_RUN_NOTE}"
+        return created
     except Exception as e:
         error_msg = f"Error creating test suite run: {str(e)}"
         if ctx:

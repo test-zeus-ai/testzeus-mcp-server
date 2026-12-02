@@ -234,6 +234,10 @@ User: "Check the status of recent test runs"
 Assistant: [Shows test run statuses and results]
 ```
 
+`run_test` and `create_test_suite_run` take `manual=true` to make every test a manual run assigned
+to you: you are emailed, the tool returns immediately, and the run stays open until a person
+completes it in the TestZeus UI. Requires `testzeus-sdk` 0.0.35 or later.
+
 #### Managing Test Suites
 ```text
 User: "Create a test suite for checkout regression using this workflow definition"
