@@ -40,7 +40,23 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 # Create the FastMCP server
-mcp = FastMCP("TestZeus MCP Server")
+mcp = FastMCP(
+    "TestZeus MCP Server",
+    instructions=(
+        "Creating a test: Test Blocks is the default. When the user asks to create, write, or "
+        "add a test or test case and does not name Gherkin, use create_test_blocks, "
+        "add_test_blocks_step (plain-English instruction, no source), verify_test_blocks, "
+        "save_test_blocks, then live_run_test_blocks. Do not ask which kind. Use create_test or"
+        " generate_test only when the user names Gherkin, a feature file, Given/When/Then, or "
+        "Magic Test. When verify fails, read failed_steps[].failure (or get_test_blocks "
+        "blocks[].authoring_progress.failure), fix the step in plain English with "
+        "update_test_blocks_step or add_test_blocks_step, and verify again. Do not write step "
+        "code to force a pass. Write each browser step as one action (one click, one field, "
+        "one check), as the Test Blocks builder requires. When verify returns status "
+        "split_review, resolve each held step with apply_test_blocks_split (preferred), a "
+        "one-action rewording, or dismiss_test_blocks_split, then verify again."
+    ),
+)
 
 # Global client instance
 testzeus_client: TestZeusClient | None = None
@@ -209,10 +225,11 @@ async def create_test(
     execution_mode: Literal["lenient", "strict"] = "lenient",
     ctx: Context = None,
 ) -> str:
-    """Create a Gherkin (Hercules) test in TestZeus.
+    """Create a Gherkin (Hercules) test in TestZeus. Only when the user asks for Gherkin.
 
+    Test Blocks is the default for a new test: unless the user names Gherkin, a feature file,
+    or Given/When/Then, use create_test_blocks instead.
     testing_type defaults to 'web'. When set to 'mobile', an environment reference is required.
-    For a step-based Test Blocks test (Playwright / tz Python), use create_test_blocks instead.
     """
     if testing_type == "mobile" and not environment:
         return "Error: environment is required when testing_type is 'mobile'"
@@ -435,6 +452,7 @@ async def create_test_blocks(
 ) -> str:
     """Create an empty Test Blocks test (ordered Playwright / tz Python steps).
 
+    Use this for any new test unless the user asks for Gherkin.
     Do not use create_test for this: that path requires a Gherkin feature.
     After create, set environment_url_key via update_test_blocks_config,
     add steps, verify, save, then live_run_test_blocks.
@@ -475,9 +493,16 @@ async def add_test_blocks_step(
     is_assert: bool = False,
     target_org: str | None = None,
     prepend: bool = False,
+    assert_mode: Literal["hard", "soft"] | None = None,
     ctx: Context = None,
 ) -> str:
     """Add one step. Without source, code is generated from instruction when the test is verified.
+
+    A browser step is one action, as in the builder: "Click New", not
+    "Create an Account and save it".
+
+    is_assert makes the step a check. assert_mode says what a failed check does to a run:
+    hard (default) stops it, soft records the failure and goes on. assert_mode implies a check.
 
     request is the typed form for soql/apex/http, e.g.
     {"query": "SELECT Id FROM Account", "outputName": "accounts"}.
@@ -502,6 +527,7 @@ async def add_test_blocks_step(
             is_assert=is_assert,
             target_org=target_org,
             prepend=prepend,
+            **({"assert_mode": assert_mode} if assert_mode else {}),
         ),
     )
 
@@ -517,13 +543,20 @@ async def update_test_blocks_step(
     request: dict[str, Any] | None = None,
     is_assert: bool | None = None,
     target_org: str | None = None,
+    assert_mode: Literal["hard", "soft"] | None = None,
     ctx: Context = None,
 ) -> str:
-    """Edit a step. Changing source marks it unverified; verify again before saving."""
+    """Edit a step. Changing source marks it unverified; verify again before saving.
+
+    assert_mode (hard or soft) makes the step a check with that mode; is_assert=false makes it
+    an action again.
+    """
     try:
         test_blocks_ops.validate_step_type(step_type)
     except ValueError as exc:
         return f"Error: {exc}"
+    if assert_mode and is_assert is False:
+        return "Error: assert_mode is only for checks; drop it or leave is_assert unset"
     return await _tb_call(
         ctx,
         f"Updated step {step_id}",
@@ -537,6 +570,7 @@ async def update_test_blocks_step(
             request=request,
             is_assert=is_assert,
             target_org=target_org,
+            **({"assert_mode": assert_mode} if assert_mode else {}),
         ),
     )
 
@@ -586,14 +620,27 @@ async def verify_test_blocks(
 ) -> str:
     """Run steps in order so they can be saved.
 
-    The worker leases a browser when a browser step needs one.
+    The worker leases a browser when a browser step needs one. A failed step is listed in
+    failed_steps with failure.headline (what went wrong) and recommendation (how to
+    fix): fix it in plain English, then verify again.
+
+    Each plain-language browser step must be one action, as the builder requires. Steps are
+    checked first; if any is more than one action nothing runs and the result is
+    {"status": "split_review", "held_steps": [...]}, each with the suggested candidates.
+    Resolve each with apply_test_blocks_split, a one-action rewording, or
+    dismiss_test_blocks_split, then verify again.
     Default wait is 90s; use wait=false and poll get_test_blocks if the client times out sooner.
     """
     if timeout < 0:
         return "Error: timeout must be >= 0"
 
     async def operation(tb):
-        started = await tb.verify(test_id, through_step_id=through_step_id)
+        try:
+            started = await tb.verify(test_id, through_step_id=through_step_id)
+        except Exception as exc:  # SplitReviewRequired: steps that are more than one action
+            if getattr(exc, "held", None) is None:
+                raise
+            return test_blocks_ops.split_review_result(exc.held)
         if not wait or started.get("status") == "already_current":
             return started
         await tb.wait_for_verify(test_id, timeout=timeout)
@@ -601,6 +648,42 @@ async def verify_test_blocks(
         return test_blocks_ops.verify_summary(payload)
 
     return await _tb_call(ctx, f"Verified Test Blocks test {test_id}", operation, compact=False)
+
+
+@mcp.tool()
+async def apply_test_blocks_split(
+    test_id: str,
+    step_id: str,
+    candidate_ids: list[str] | None = None,
+    ctx: Context = None,
+) -> str:
+    """Replace a step verify held for being more than one action with its suggested steps.
+
+    Uses every suggested candidate unless candidate_ids names some (ids from held_steps).
+    """
+    return await _tb_call(
+        ctx,
+        f"Split step {step_id}",
+        lambda tb: _then_get(tb, test_id, tb.apply_split(test_id, step_id, candidate_ids)),
+    )
+
+
+@mcp.tool()
+async def dismiss_test_blocks_split(test_id: str, step_id: str, ctx: Context = None) -> str:
+    """Keep a held step as one step on purpose (the builder's "keep as is").
+
+    Verify can then run it.
+    """
+    return await _tb_call(
+        ctx,
+        f"Kept step {step_id}",
+        lambda tb: _then_get(tb, test_id, tb.dismiss_split(test_id, step_id)),
+    )
+
+
+async def _then_get(tb, test_id: str, change):
+    await change
+    return await tb.get(test_id)
 
 
 @mcp.tool()
@@ -4710,7 +4793,10 @@ async def generate_test(
     submit: bool = True,
     ctx: Context = None,
 ) -> str:
-    """Generate test case(s) from a natural-language prompt using the TestZeus AI generator.
+    """Generate Gherkin test case(s) from a natural-language prompt using the TestZeus AI generator.
+
+    Only when the user asks for Gherkin or Magic Test; a new test is a Test Blocks test
+    (create_test_blocks).
 
     Creates a tests_ai_generator record; with submit=True the platform runs generation.
     """
