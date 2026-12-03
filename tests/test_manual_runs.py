@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from testzeus_mcp_server import server
+from testzeus_mcp_server.observability import server as observability_server
 
 UNVERIFIED_TEST_BLOCKS = SimpleNamespace(id="t1", executor="test_blocks", builder_status="draft")
 
@@ -94,3 +95,43 @@ def test_manual_wording_speaks_of_the_signed_in_user_not_the_agent():
     assert "you were emailed" not in server.MANUAL_RUN_NOTE
     description = server.ManualRun.__metadata__[0].description
     assert "assigned to the authenticated user, who is emailed" in description
+
+
+def test_unsupported_manual_runs_are_an_expected_tool_error(monkeypatch):
+    client = _client(monkeypatch)
+    unsupported = (
+        "This TestZeus server does not support manual runs yet; test run group g1 was cancelled."
+    )
+    client.test_run_groups.create_and_execute.side_effect = ValueError(unsupported)
+    with pytest.raises(server.ToolError, match="does not support manual runs") as raised:
+        asyncio.run(server.run_test(name="regression", test_ids=["t1"], manual=True))
+    assert raised.value.__cause__ is None
+
+    client.test_suite_runs.run.side_effect = ValueError(
+        "This TestZeus server does not support manual suite runs yet; suite run s1 was cancelled."
+    )
+    with pytest.raises(server.ToolError):
+        asyncio.run(server.create_test_suite_run(name="nightly", test_suite="s1", manual=True))
+
+
+def test_other_value_errors_are_not_turned_into_tool_errors(monkeypatch):
+    client = _client(monkeypatch)
+    client.test_run_groups.create_and_execute.side_effect = ValueError("bad environment")
+    with pytest.raises(ValueError, match="bad environment"):
+        asyncio.run(server.create_test_run_group(name="regression", test_ids=["t1"], manual=True))
+
+
+def test_unsupported_manual_runs_are_not_reported_to_sentry(monkeypatch):
+    client = _client(monkeypatch)
+    client.test_run_groups.create_and_execute.side_effect = ValueError(
+        "This TestZeus server does not support manual runs yet; test run group g1 was cancelled."
+    )
+    captured = []
+    monkeypatch.setattr(observability_server.sentry_sdk, "capture_exception", captured.append)
+    with pytest.raises(server.ToolError, match="does not support manual runs"):
+        asyncio.run(
+            server.mcp.call_tool(
+                "run_test", {"name": "regression", "test_ids": ["t1"], "manual": True}
+            )
+        )
+    assert captured == []

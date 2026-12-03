@@ -24,6 +24,8 @@ Connected environments can be linked to both tests and environments for enhanced
 import json
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -75,6 +77,21 @@ MANUAL_RUN_NOTE = (
     "This is a manual run: a person must complete it in the TestZeus UI (the signed-in user "
     "was emailed); it will not finish by itself, so do not wait for it."
 )
+
+# The SDK raises this when the server ignores the manual request; it cancels the run first.
+MANUAL_UNSUPPORTED = "does not support manual"
+
+
+@contextmanager
+def manual_unsupported_as_tool_error(manual: bool) -> Iterator[None]:
+    """Raise the SDK's unsupported-manual-runs error as a ToolError, an expected failure."""
+    try:
+        yield
+    except ValueError as exc:
+        if manual and MANUAL_UNSUPPORTED in str(exc):
+            raise ToolError(str(exc)) from None
+        raise
+
 
 # Global client instance
 testzeus_client: TestZeusClient | None = None
@@ -697,15 +714,16 @@ async def run_test(
         blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
         if blocked:
             return blocked
-    group = await testzeus_client.test_run_groups.create_and_execute(
-        name=name,
-        test_ids=test_ids,
-        execution_mode="lenient",  # Hardcoded to lenient
-        environment=environment,
-        tags=tags,
-        notification_channels=notification_channels,
-        manual=manual,
-    )
+    with manual_unsupported_as_tool_error(manual):
+        group = await testzeus_client.test_run_groups.create_and_execute(
+            name=name,
+            test_ids=test_ids,
+            execution_mode="lenient",  # Hardcoded to lenient
+            environment=environment,
+            tags=tags,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Started test run for test: {name}")
@@ -1054,14 +1072,15 @@ async def create_test_suite_run(
     if testzeus_client is None:
         raise ToolError("Authentication failed - unable to connect to TestZeus")
 
-    run = await testzeus_client.test_suite_runs.run(
-        display_name=name,
-        test_suite=test_suite,
-        input_values=input_values,
-        environment=environment,
-        notification_channels=notification_channels,
-        manual=manual,
-    )
+    with manual_unsupported_as_tool_error(manual):
+        run = await testzeus_client.test_suite_runs.run(
+            display_name=name,
+            test_suite=test_suite,
+            input_values=input_values,
+            environment=environment,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Created test suite run: {name}")
@@ -2515,15 +2534,16 @@ async def create_test_run_group(
         blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
         if blocked:
             return blocked
-    group = await testzeus_client.test_run_groups.create_and_execute(
-        name=name,
-        test_ids=test_ids,
-        execution_mode="lenient",  # Hardcoded to lenient
-        environment=environment,
-        tags=tags,
-        notification_channels=notification_channels,
-        manual=manual,
-    )
+    with manual_unsupported_as_tool_error(manual):
+        group = await testzeus_client.test_run_groups.create_and_execute(
+            name=name,
+            test_ids=test_ids,
+            execution_mode="lenient",  # Hardcoded to lenient
+            environment=environment,
+            tags=tags,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Created test run group: {name}")
