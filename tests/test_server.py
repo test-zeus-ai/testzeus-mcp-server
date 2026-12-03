@@ -323,21 +323,17 @@ class TestErrorHandlingPatterns:
     """Test suite for error handling patterns in server code."""
 
     def test_authentication_error_handling(self):
-        """Test that authentication errors are handled."""
+        """Test that missing credentials raise a tool error."""
         with open("testzeus_mcp_server/server.py") as f:
             content = f.read()
-            # authenticate_testzeus should have error handling
-            lines = content.split("async def authenticate_testzeus")
-            if len(lines) > 1:
-                func_content = lines[1].split("async def ")[0]
-                assert "try:" in func_content or "except" in func_content
+            func_content = content.split("async def authenticate_testzeus")[1].split("async def ")[0]
+            assert "raise ToolError" in func_content
 
     def test_tool_functions_have_error_handling(self):
-        """Test that MCP tool functions implement error handling."""
+        """Test that tool errors are handled once by the instrumented server."""
         with open("testzeus_mcp_server/server.py") as f:
             content = f.read()
-            # Find tool definitions and check for error handling nearby
-            assert content.count("except Exception") >= 10  # Many tools with error handling
+            assert "mcp = InstrumentedFastMCP(" in content
 
     def test_context_logging_used(self):
         """Test that Context is used for logging."""

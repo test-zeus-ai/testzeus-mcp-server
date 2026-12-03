@@ -19,9 +19,9 @@ class TestMain:
         mock_server.mcp = mock_mcp
 
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": mock_server}):
-            # Capture stdout
+            # Capture stderr
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             # Import and execute within the patched context
             import importlib
@@ -31,8 +31,8 @@ class TestMain:
             main_module = importlib.import_module("testzeus_mcp_server.__main__")
             main_module.main()
 
-            # Restore stdout
-            sys.stdout = sys.__stdout__
+            # Restore stderr
+            sys.stderr = sys.__stderr__
 
             # Verify
             mock_mcp.run.assert_called_once()
@@ -47,7 +47,7 @@ class TestMain:
 
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": mock_server}):
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             import importlib
             if "testzeus_mcp_server.__main__" in sys.modules:
@@ -58,7 +58,7 @@ class TestMain:
             with pytest.raises(SystemExit) as exc_info:
                 main_module.main()
 
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             # Verify exit code is 0 (clean shutdown)
             assert exc_info.value.code == 0
@@ -74,7 +74,7 @@ class TestMain:
 
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": mock_server}):
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             import importlib
             if "testzeus_mcp_server.__main__" in sys.modules:
@@ -85,7 +85,7 @@ class TestMain:
             with pytest.raises(SystemExit) as exc_info:
                 main_module.main()
 
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             # Verify exit code is 1 (error)
             assert exc_info.value.code == 1
@@ -98,7 +98,7 @@ class TestMain:
         # Simulate ImportError when trying to import the server module
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": None}):
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             import importlib
             if "testzeus_mcp_server.__main__" in sys.modules:
@@ -109,7 +109,7 @@ class TestMain:
                 main_module = importlib.import_module("testzeus_mcp_server.__main__")
                 main_module.main()
 
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
     def test_main_as_module(self):
         """Test running as a module with __name__ == '__main__'."""
@@ -135,7 +135,7 @@ class TestMain:
 
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": mock_server}):
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             import importlib
             if "testzeus_mcp_server.__main__" in sys.modules:
@@ -144,7 +144,7 @@ class TestMain:
             main_module = importlib.import_module("testzeus_mcp_server.__main__")
             main_module.main()
 
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             output = captured_output.getvalue()
             assert "Starting TestZeus MCP Server..." in output
@@ -158,7 +158,7 @@ class TestMain:
 
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": mock_server}):
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             import importlib
             if "testzeus_mcp_server.__main__" in sys.modules:
@@ -169,7 +169,7 @@ class TestMain:
             with pytest.raises(SystemExit) as exc_info:
                 main_module.main()
 
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             assert exc_info.value.code == 1
             output = captured_output.getvalue()
@@ -185,7 +185,7 @@ class TestMain:
 
         with patch.dict("sys.modules", {"testzeus_mcp_server.server": mock_server}):
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
 
             import importlib
             if "testzeus_mcp_server.__main__" in sys.modules:
@@ -196,7 +196,7 @@ class TestMain:
             with pytest.raises(SystemExit) as exc_info:
                 main_module.main()
 
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             assert exc_info.value.code == 1
             output = captured_output.getvalue()
@@ -219,16 +219,16 @@ class TestMain:
 
             # Call main multiple times
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
             main_module.main()
             first_call_count = mock_mcp.run.call_count
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             captured_output = StringIO()
-            sys.stdout = captured_output
+            sys.stderr = captured_output
             main_module.main()
             second_call_count = mock_mcp.run.call_count
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
 
             # Each call should increment the call count
             assert second_call_count == first_call_count + 1
