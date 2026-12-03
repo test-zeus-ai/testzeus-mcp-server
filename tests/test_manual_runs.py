@@ -1,4 +1,4 @@
-"""Manual runs through MCP: the manual option reaches the SDK only when asked for."""
+"""Manual runs through MCP: the manual option is always passed to the SDK."""
 
 import asyncio
 from types import SimpleNamespace
@@ -8,8 +8,10 @@ import pytest
 
 from testzeus_mcp_server import server
 
+UNVERIFIED_TEST_BLOCKS = SimpleNamespace(id="t1", executor="test_blocks", builder_status="draft")
 
-def _client(monkeypatch):
+
+def _client(monkeypatch, loaded=None):
     groups = SimpleNamespace(
         create_and_execute=AsyncMock(return_value=SimpleNamespace(name="g", id="group_1"))
     )
@@ -21,7 +23,7 @@ def _client(monkeypatch):
     )
     monkeypatch.setattr(server, "testzeus_client", client)
     monkeypatch.setattr(server, "ensure_authenticated", AsyncMock(return_value=True))
-    monkeypatch.setattr(server, "_tests_for_run", AsyncMock(return_value=[]))
+    monkeypatch.setattr(server, "_tests_for_run", AsyncMock(return_value=loaded or []))
     return client
 
 
@@ -35,7 +37,7 @@ def test_run_test_manual_asks_for_manual_runs(monkeypatch):
 def test_run_test_default_is_an_automated_run(monkeypatch):
     client = _client(monkeypatch)
     result = asyncio.run(server.run_test(name="regression", test_ids=["t1"]))
-    assert "manual" not in client.test_run_groups.create_and_execute.call_args.kwargs
+    assert client.test_run_groups.create_and_execute.call_args.kwargs["manual"] is False
     assert result == "Successfully started test run 'g' with ID: group_1"
 
 
@@ -46,11 +48,40 @@ def test_create_test_suite_run_manual_asks_for_manual_runs(monkeypatch):
     assert server.MANUAL_RUN_NOTE in result
 
     result = asyncio.run(server.create_test_suite_run(name="nightly", test_suite="s1"))
-    assert "manual" not in client.test_suite_runs.run.call_args.kwargs
+    assert client.test_suite_runs.run.call_args.kwargs["manual"] is False
     assert result == "Successfully created test suite run 'nightly' with ID: suite_run_1"
 
 
-@pytest.mark.parametrize("tool_name", ["run_test", "create_test_suite_run"])
+def test_create_test_run_group_manual_asks_for_manual_runs(monkeypatch):
+    client = _client(monkeypatch)
+    result = asyncio.run(
+        server.create_test_run_group(name="regression", test_ids=["t1"], manual=True)
+    )
+    assert client.test_run_groups.create_and_execute.call_args.kwargs["manual"] is True
+    assert server.MANUAL_RUN_NOTE in result
+
+    result = asyncio.run(server.create_test_run_group(name="regression", test_ids=["t1"]))
+    assert client.test_run_groups.create_and_execute.call_args.kwargs["manual"] is False
+    assert result == "Successfully created test run group 'regression' with ID: group_1"
+
+
+@pytest.mark.parametrize("tool_name", ["run_test", "create_test_run_group"])
+def test_manual_run_skips_the_test_blocks_readiness_check(monkeypatch, tool_name):
+    client = _client(monkeypatch, loaded=[UNVERIFIED_TEST_BLOCKS])
+    tool = getattr(server, tool_name)
+
+    blocked = asyncio.run(tool(name="regression", test_ids=["t1"]))
+    assert "not ready to run" in blocked
+    client.test_run_groups.create_and_execute.assert_not_awaited()
+
+    started = asyncio.run(tool(name="regression", test_ids=["t1"], manual=True))
+    assert server.MANUAL_RUN_NOTE in started
+    client.test_run_groups.create_and_execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "tool_name", ["run_test", "create_test_suite_run", "create_test_run_group"]
+)
 def test_manual_schema_tells_agents_a_human_must_finish(tool_name):
     tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
     manual = tools[tool_name].inputSchema["properties"]["manual"]

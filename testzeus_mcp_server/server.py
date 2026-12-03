@@ -653,7 +653,11 @@ async def run_test(
     manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Execute tests and start a test run group; manual=True needs a human to finish each run."""
+    """Execute tests and start a test run group.
+
+    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
+    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -661,10 +665,11 @@ async def run_test(
         return "Error: test_ids and tags cannot be used together, provide one of them."
 
     try:
-        loaded = await _tests_for_run(test_ids, tags)
-        blocked = test_blocks_ops.not_ready_run_error(loaded)
-        if blocked:
-            return blocked
+        # The gateway exempts manual groups from the readiness gate; a person runs them.
+        if not manual:
+            blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
+            if blocked:
+                return blocked
         group = await testzeus_client.test_run_groups.create_and_execute(
             name=name,
             test_ids=test_ids,
@@ -672,8 +677,7 @@ async def run_test(
             environment=environment,
             tags=tags,
             notification_channels=notification_channels,
-            # Sent only when asked, so the default call is unchanged.
-            **({"manual": True} if manual else {}),
+            manual=manual,
         )
 
         if ctx:
@@ -721,8 +725,8 @@ async def list_test_runs(
                     "name": run.name,
                     "status": run.status,
                     "test": run.test,
-                    "executor": getattr(run, "executor", None),
-                    "assignee": getattr(run, "assignee", None),
+                    "executor": run.executor,
+                    "assignee": run.assignee,
                     "start_time": str(getattr(run, "start_time", None)),
                     "end_time": str(getattr(run, "end_time", None)),
                     "created": str(run.created),
@@ -1098,7 +1102,11 @@ async def create_test_suite_run(
     manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create a lenient test suite run; manual=True needs a human to finish it (not awaited)."""
+    """Create a new test suite run in lenient mode.
+
+    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
+    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -1115,7 +1123,7 @@ async def create_test_suite_run(
             input_values=input_values,
             environment=environment,
             notification_channels=notification_channels,
-            **({"manual": True} if manual else {}),
+            manual=manual,
         )
 
         if ctx:
@@ -2851,9 +2859,14 @@ async def create_test_run_group(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create and execute a new test runs in TestZeus."""
+    """Create and execute a new test run group in TestZeus.
+
+    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
+    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
@@ -2861,10 +2874,11 @@ async def create_test_run_group(
         return "Error: test_ids and tags cannot be used together, provide one of them."
 
     try:
-        loaded = await _tests_for_run(test_ids, tags)
-        blocked = test_blocks_ops.not_ready_run_error(loaded)
-        if blocked:
-            return blocked
+        # The gateway exempts manual groups from the readiness gate; a person runs them.
+        if not manual:
+            blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
+            if blocked:
+                return blocked
         group = await testzeus_client.test_run_groups.create_and_execute(
             name=name,
             test_ids=test_ids,
@@ -2872,12 +2886,16 @@ async def create_test_run_group(
             environment=environment,
             tags=tags,
             notification_channels=notification_channels,
+            manual=manual,
         )
 
         if ctx:
             await ctx.info(f"Created test run group: {name}")
 
-        return f"Successfully created test run group '{name}' with ID: {group.id}"
+        created = f"Successfully created test run group '{name}' with ID: {group.id}"
+        if manual:
+            return f"{created}. {MANUAL_RUN_NOTE}"
+        return created
     except Exception as e:
         error_msg = f"Error creating test run group: {str(e)}"
         if ctx:
