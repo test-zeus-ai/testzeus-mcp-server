@@ -2,6 +2,7 @@
 
 import os
 import platform
+import sys
 from typing import Any
 
 import sentry_sdk
@@ -47,10 +48,10 @@ def init() -> bool:
             "mcp_version": mcp_version,
             "sdk_version": config.package_version("testzeus-sdk"),
             "os": platform.system().lower(),
-            "python": platform.python_version(),
-            "installation_id": config.installation_id(),
+            "python": "{}.{}".format(*sys.version_info[:2]),
         }
     )
+    sentry_sdk.set_user({"id": config.installation_id()})
     config.show_notice_once()
     _enabled = True
     return True

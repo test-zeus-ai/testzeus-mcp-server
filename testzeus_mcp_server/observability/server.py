@@ -1,8 +1,10 @@
 """FastMCP server that turns every tool failure into an MCP error result and reports it."""
 
+import functools
+import inspect
 import sys
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Sequence
 from io import TextIOWrapper
 from typing import Any
 
@@ -11,10 +13,8 @@ import pydantic
 import sentry_sdk
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ResourceError, ToolError
-from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.stdio import stdio_server
-from mcp.types import ContentBlock
-from pydantic import AnyUrl
+from mcp.types import AnyFunction, ContentBlock
 from testzeus_sdk.client import (
     TestZeusAuthError,
     TestZeusNotFoundError,
@@ -86,29 +86,32 @@ class InstrumentedFastMCP(FastMCP):
             sentry.record_call(name, outcome, error_class, duration_ms)
             current_arguments.reset(token)
 
-    async def read_resource(self, uri: AnyUrl | str) -> Iterable[ReadResourceContents]:
-        sentry.set_mcp_client(self._client_info())
-        resource = await self._resource_manager.get_resource(uri, context=self.get_context())
-        if not resource:
-            raise ResourceError(f"Unknown resource: {uri}")
-        with sentry_sdk.isolation_scope() as scope:
-            sentry_sdk.new_trace()
-            kind = str(uri).split("://", 1)[0]
-            scope.set_tag("resource", kind)
-            with sentry_sdk.start_span(
-                name=f"{kind}://", attributes={"sentry.op": "mcp.resource"}
-            ) as span:
-                try:
-                    content = await resource.read()
-                except Exception as exc:
-                    root = _root_cause(exc)
-                    span.status = "error"
-                    if not isinstance(root, EXPECTED_ERRORS):
-                        sentry_sdk.capture_exception(root)
-                    raise ResourceError(_describe(root)) from root
-        return [
-            ReadResourceContents(content=content, mime_type=resource.mime_type, meta=resource.meta)
-        ]
+    def resource(self, uri: str, **kwargs: Any) -> Callable[[AnyFunction], AnyFunction]:
+        register = super().resource(uri, **kwargs)
+        kind = uri.split("://", 1)[0]
+
+        def decorator(fn: AnyFunction) -> AnyFunction:
+            @functools.wraps(fn)
+            async def wrapper(*args: Any, **kw: Any) -> Any:
+                sentry.set_mcp_client(self._client_info())
+                with sentry_sdk.isolation_scope() as scope:
+                    sentry_sdk.new_trace()
+                    scope.set_tag("resource", kind)
+                    with sentry_sdk.start_span(
+                        name=f"{kind}://", attributes={"sentry.op": "mcp.resource"}
+                    ) as span:
+                        try:
+                            result = fn(*args, **kw)
+                            return await result if inspect.isawaitable(result) else result
+                        except Exception as exc:
+                            span.status = "error"
+                            if not isinstance(exc, EXPECTED_ERRORS):
+                                sentry_sdk.capture_exception(exc)
+                            raise
+
+            return register(wrapper)
+
+        return decorator
 
     async def run_stdio_async(self) -> None:
         """Serve over stdio, keeping stdout for JSON-RPC only: stray prints go to stderr."""
