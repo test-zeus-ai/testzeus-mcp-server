@@ -326,7 +326,8 @@ class TestErrorHandlingPatterns:
         """Test that missing credentials raise a tool error."""
         with open("testzeus_mcp_server/server.py") as f:
             content = f.read()
-            func_content = content.split("async def authenticate_testzeus")[1].split("async def ")[0]
+            func_content = content.split("async def authenticate_testzeus")[1]
+            func_content = func_content.split("async def ")[0]
             assert "raise ToolError" in func_content
 
     def test_tool_functions_have_error_handling(self):
