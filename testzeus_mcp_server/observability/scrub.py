@@ -8,7 +8,9 @@ current_arguments: ContextVar[tuple[str, ...]] = ContextVar("current_arguments",
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _JWT = re.compile(r"eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}")
-_BEARER = re.compile(r"(?i)\b(bearer|token|password|secret|api[_-]?key)([\s:=\"']+)\S+")
+_SECRET_WORD = r"(?:bearer|token|password|passwd|secret|api[_-]?key|authorization|cookie)"
+_BEARER = re.compile(rf"(?i)\b([\w-]*{_SECRET_WORD})([\s:=\"']+)(?:(?:bearer|basic|token)\s+)?\S+")
+_SECRET_KEY = re.compile(_SECRET_WORD, re.IGNORECASE)
 _LONG_SECRET = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 _PATH = re.compile(r"(?:[A-Za-z]:\\|~/|/)(?:[\w.\- ]+[\\/])+[\w.\-]*")
 _PATH_ANCHORS = ("site-packages/", "testzeus_mcp_server/", "testzeus_sdk/")
@@ -58,7 +60,10 @@ def _scrub(value: Any) -> Any:
     if isinstance(value, str):
         return scrub_text(value)
     if isinstance(value, dict):
-        return {key: _scrub(item) for key, item in value.items()}
+        return {
+            key: "[redacted]" if isinstance(key, str) and _SECRET_KEY.search(key) else _scrub(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [_scrub(item) for item in value]
     return value
