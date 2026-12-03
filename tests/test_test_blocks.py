@@ -2,6 +2,9 @@
 
 from types import SimpleNamespace
 
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+
 from testzeus_mcp_server.test_blocks import (
     SDK_HINT,
     builder_status,
@@ -215,7 +218,8 @@ class TestSplitReview:
         from unittest.mock import AsyncMock
 
         tb = SimpleNamespace(verify=AsyncMock(side_effect=ValueError("boom")))
-        assert self._call("verify_test_blocks", tb, test_id="t1") == "Error: boom"
+        with pytest.raises(ValueError, match="boom"):
+            self._call("verify_test_blocks", tb, test_id="t1")
 
     def test_apply_and_dismiss(self):
         from unittest.mock import AsyncMock
@@ -269,12 +273,12 @@ def test_assert_mode_reaches_the_sdk():
         asyncio.run(server.add_test_blocks_step(test_id="t1", instruction="x", assert_mode="soft"))
         asyncio.run(server.add_test_blocks_step(test_id="t1", instruction="y"))
         asyncio.run(server.update_test_blocks_step(test_id="t1", step_id="a", assert_mode="hard"))
-        refused = asyncio.run(
-            server.update_test_blocks_step(
-                test_id="t1", step_id="a", assert_mode="soft", is_assert=False
+        with pytest.raises(ToolError, match="assert_mode is only for checks"):
+            asyncio.run(
+                server.update_test_blocks_step(
+                    test_id="t1", step_id="a", assert_mode="soft", is_assert=False
+                )
             )
-        )
     assert tb.add_step.await_args_list[0].kwargs["assert_mode"] == "soft"
     assert "assert_mode" not in tb.add_step.await_args_list[1].kwargs
     assert tb.update_step.await_args.kwargs["assert_mode"] == "hard"
-    assert refused.startswith("Error: assert_mode is only for checks")

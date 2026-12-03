@@ -6,9 +6,10 @@ to interact with the TestZeus intelligent testing platform through modern FastMC
 decorators and clean function-based tools and resources.
 """
 
+from .observability.config import server_version
 from .server import mcp
 
-__version__ = "2.0.0"
+__version__ = server_version()
 __author__ = "TestZeus Team"
 __email__ = "support@testzeus.com"
 
