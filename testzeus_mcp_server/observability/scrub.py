@@ -2,7 +2,6 @@
 
 import re
 from contextvars import ContextVar
-from pathlib import Path
 from typing import Any
 
 current_arguments: ContextVar[tuple[str, ...]] = ContextVar("current_arguments", default=())
@@ -12,7 +11,7 @@ _JWT = re.compile(r"eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}")
 _BEARER = re.compile(r"(?i)\b(bearer|token|password|secret|api[_-]?key)([\s:=\"']+)\S+")
 _LONG_SECRET = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 _PATH = re.compile(r"(?:[A-Za-z]:\\|~/|/)(?:[\w.\- ]+[\\/])+[\w.\-]*")
-_HOME = str(Path.home())
+_PATH_ANCHORS = ("site-packages/", "testzeus_mcp_server/", "testzeus_sdk/")
 
 
 def argument_values(arguments: Any) -> tuple[str, ...]:
@@ -34,14 +33,25 @@ def argument_values(arguments: Any) -> tuple[str, ...]:
     return tuple(sorted(set(found), key=len, reverse=True))
 
 
-def scrub_text(text: str) -> str:
+def scrub_text(text: str, paths: bool = True) -> str:
     for value in current_arguments.get():
         text = text.replace(value, "[arg]")
     text = _JWT.sub("[token]", text)
     text = _BEARER.sub(r"\1\2[redacted]", text)
     text = _EMAIL.sub("[email]", text)
-    text = _PATH.sub("[path]", text)
+    if paths:
+        text = _PATH.sub("[path]", text)
     return _LONG_SECRET.sub("[token]", text)
+
+
+def frame_path(path: str) -> str:
+    """Package-relative path for our code and site-packages, else just the file name."""
+    normalized = path.replace("\\", "/")
+    for anchor in _PATH_ANCHORS:
+        index = normalized.rfind(anchor)
+        if index != -1:
+            return scrub_text(normalized[index:], paths=False)
+    return scrub_text(normalized.rsplit("/", 1)[-1], paths=False)
 
 
 def _scrub(value: Any) -> Any:
@@ -55,12 +65,15 @@ def _scrub(value: Any) -> Any:
 
 
 def _scrub_frames(event: dict[str, Any]) -> None:
-    for exc in (event.get("exception") or {}).get("values") or []:
-        for frame in (exc.get("stacktrace") or {}).get("frames") or []:
-            frame.pop("vars", None)
-            for key in ("abs_path", "filename"):
-                if isinstance(frame.get(key), str):
-                    frame[key] = frame[key].replace(_HOME, "~")
+    for key in ("exception", "threads"):
+        for item in (event.get(key) or {}).get("values") or []:
+            for frame in (item.get("stacktrace") or {}).get("frames") or []:
+                frame.pop("vars", None)
+                for field in ("abs_path", "filename"):
+                    if isinstance(frame.get(field), str):
+                        frame[field] = frame_path(frame[field])
+                if isinstance(frame.get("module"), str):
+                    frame["module"] = scrub_text(frame["module"], paths=False)
 
 
 def before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
