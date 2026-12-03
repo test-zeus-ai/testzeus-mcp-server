@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install from PyPI. If testzeus-sdk>=0.0.28 is unpublished, use the latest
+# Install from PyPI. If testzeus-sdk>=0.0.35 is unpublished, use the latest
 # published SDK so lint/build can run on this public repository.
 set -euo pipefail
 
@@ -12,14 +12,14 @@ if [ "$status" -eq 0 ]; then
   exit 0
 fi
 
-echo "testzeus-sdk>=0.0.28 is not on PyPI yet; using the latest published SDK for lint/build"
+echo "testzeus-sdk>=0.0.35 is not on PyPI yet; using the latest published SDK for lint/build"
 python3 - <<'PY'
 from pathlib import Path
 
 path = Path("pyproject.toml")
 text = path.read_text()
-old = '"testzeus-sdk>=0.0.28,!=0.0.26"'
-new = '"testzeus-sdk>=0.0.27,!=0.0.26"'
+old = '"testzeus-sdk>=0.0.35"'
+new = '"testzeus-sdk>=0.0.34"'
 if old not in text:
     raise SystemExit("could not rewrite the testzeus-sdk pin in pyproject.toml")
 path.write_text(text.replace(old, new, 1))
