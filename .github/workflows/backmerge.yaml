@@ -1,0 +1,51 @@
+name: Backmerge main to dev
+
+on:
+  # Run automatically whenever `main` receives a push.
+  push:
+    branches:
+      - main
+  # Allow manually triggering from the Actions UI (e.g. one-time sync before dev -> main PR).
+  workflow_dispatch:
+
+jobs:
+  backmerge:
+    name: Backmerge main to dev
+    runs-on: ubuntu-latest
+    concurrency:
+      # Prevent multiple backmerge jobs from running at the same time (e.g. rapid pushes to main).
+      group: backmerge-main-to-dev
+      cancel-in-progress: true
+    permissions:
+      # Required to push back to the repository using GITHUB_TOKEN.
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch full history so git merge has the commits it needs.
+          fetch-depth: 0
+          # Ensure we're on the `dev` branch before merging `main` into it.
+          ref: dev
+          # Default token; may not work if `dev` is protected without allowing Actions to push.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Git
+        run: |
+          # Identify the merge commit author as the GitHub Actions bot.
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Backmerge main to dev
+        run: |
+          # Update the remote tracking branch for main.
+          git fetch origin main
+          # Skip when dev already contains all of main.
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "dev already contains main; nothing to backmerge."
+            exit 0
+          fi
+          # Force a merge commit (no fast-forward) so the message is always present (incl. [skip ci]).
+          git merge --no-ff origin/main -m "Backmerge main to dev [skip ci]"
+          # Push the updated HEAD (dev) back to the remote `dev` branch.
+          git push origin HEAD:dev
