@@ -15,6 +15,8 @@ from testzeus_mcp_server.observability.scrub import before_send
 
 _enabled = False
 _mcp_client: str | None = None
+_user_id: str | None = None
+_tenant_id: str | None = None
 
 
 def enabled() -> bool:
@@ -73,18 +75,26 @@ def set_mcp_client(client_info: Any) -> str | None:
 
 
 def set_user(client: Any) -> None:
-    """Identify the PocketBase user by id only, and tag the tenant."""
+    """Remember the PocketBase user id (never email) and tenant, and apply them now."""
+    global _user_id, _tenant_id
     if not _enabled or client is None:
         return
     try:
-        user_id = client.get_user_id()
-        tenant_id = client.get_tenant_id()
+        _user_id = client.get_user_id() or None
+        _tenant_id = client.get_tenant_id() or None
     except Exception:
         return
-    if user_id:
-        sentry_sdk.set_user({"id": user_id})
-    if tenant_id:
-        sentry_sdk.set_tag("tenant_id", tenant_id)
+    apply_identity()
+
+
+def apply_identity() -> None:
+    """Set the signed-in user and tenant on the current scope, e.g. each tool call's scope."""
+    if not _enabled:
+        return
+    if _user_id:
+        sentry_sdk.set_user({"id": _user_id})
+    if _tenant_id:
+        sentry_sdk.set_tag("tenant_id", _tenant_id)
 
 
 def record_call(tool: str, outcome: str, error_class: str | None, duration_ms: float) -> None:

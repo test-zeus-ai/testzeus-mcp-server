@@ -35,8 +35,9 @@ EXPECTED_ERRORS = (
 
 
 def _root_cause(exc: BaseException) -> BaseException:
-    while exc.__cause__ is not None and type(exc) in (ToolError, ResourceError, ValueError):
-        exc = exc.__cause__
+    """Undo FastMCP's single ToolError wrap; a ToolError the tool raised itself stays expected."""
+    if type(exc) is ToolError and exc.__cause__ is not None:
+        return exc.__cause__
     return exc
 
 
@@ -63,6 +64,7 @@ class InstrumentedFastMCP(FastMCP):
             with sentry_sdk.isolation_scope() as scope:
                 sentry_sdk.new_trace()
                 scope.set_tag("tool", name)
+                sentry.apply_identity()
                 with sentry_sdk.start_span(
                     name=name, attributes={"sentry.op": "mcp.tool", "mcp.tool.name": name}
                 ) as span:
@@ -97,6 +99,7 @@ class InstrumentedFastMCP(FastMCP):
                 with sentry_sdk.isolation_scope() as scope:
                     sentry_sdk.new_trace()
                     scope.set_tag("resource", kind)
+                    sentry.apply_identity()
                     with sentry_sdk.start_span(
                         name=f"{kind}://", attributes={"sentry.op": "mcp.resource"}
                     ) as span:
