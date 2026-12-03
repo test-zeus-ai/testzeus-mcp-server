@@ -234,6 +234,18 @@ User: "Check the status of recent test runs"
 Assistant: [Shows test run statuses and results]
 ```
 
+`run_test`, `create_test_run_group` and `create_test_suite_run` take `manual=true` to make every
+test a manual run assigned to you: you are emailed, the tool returns immediately, and the run stays
+open until a person completes it in the TestZeus UI. Test Blocks tests do not need a verifying run
+first, because nothing is replayed. If the server does not support manual runs, the SDK cancels
+what it just created and the tool returns an error. Requires the first `testzeus-sdk` release that
+includes manual runs (0.0.36 or later).
+
+```text
+User: "Start a manual run of the checkout tests for release sign-off"
+Assistant: [Calls run_test with manual=true; you get an email and complete each run in TestZeus]
+```
+
 #### Managing Test Suites
 ```text
 User: "Create a test suite for checkout regression using this workflow definition"
@@ -377,7 +389,7 @@ Assistant: [Shows GitHub integration configuration and status]
 
 ### Available Tools (82 Tools)
 
-- **Test Management** (8 tools): `list_tests`, `get_test`, `create_test`, `update_test`, `get_test_input_params`, `get_dependent_test_suites`, `delete_test`, `run_tests`
+- **Test Management** (8 tools): `list_tests`, `get_test`, `create_test`, `update_test`, `get_test_input_params`, `get_dependent_test_suites`, `delete_test`, `run_test`
 - **Test Run Management** (3 tools): `list_test_runs`, `get_test_run`, `delete_test_run`
 - **Test Run Group Management** (7 tools): `list_test_run_groups`, `get_test_run_group`, `create_test_run_group`, `delete_test_run_group`, `cancel_test_run_group`, `download_test_run_group_report`, `download_test_run_group_attachments`
 - **Test Suite Management** (5 tools): `list_test_suites`, `get_test_suite`, `create_test_suite`, `update_test_suite`, `delete_test_suite`
