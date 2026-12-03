@@ -239,7 +239,7 @@ test a manual run assigned to you: you are emailed, the tool returns immediately
 open until a person completes it in the TestZeus UI. Test Blocks tests do not need a verifying run
 first, because nothing is replayed. If the server does not support manual runs, the SDK cancels
 what it just created and the tool returns an error. Requires the first `testzeus-sdk` release that
-includes manual runs (0.0.35 or later).
+includes manual runs (0.0.36 or later).
 
 ```text
 User: "Start a manual run of the checkout tests for release sign-off"
@@ -594,11 +594,36 @@ Find Path by running mcp inspector, copy the Servers File and paste it in llm (c
 
 ## Error Handling
 
-The server provides detailed error messages for common issues:
+A failed tool call returns an MCP error result (`isError: true`) with a clear message, so the
+agent can tell it failed. This covers:
 - Authentication failures
 - Missing required parameters
 - TestZeus API errors
 - Network connectivity issues
+
+## Telemetry
+
+The server sends error reports and usage metrics to Sentry so we can find and fix problems.
+It is on by default and prints a one-time notice to stderr on first start.
+
+**What is sent:** the tool name, how long the call took, whether it succeeded, the error type
+and a scrubbed message, the server, SDK, Python and OS versions, the MCP client's name (for
+example `claude-code` or `cursor`), an anonymous install id (`~/.testzeus/installation_id`,
+shared with the TestZeus CLI), and, after you sign in, your TestZeus user id and tenant id.
+
+**What is not sent:** tool argument values, file paths, tokens, passwords or emails. These are
+removed before an event leaves your machine. Expected failures (bad input, wrong credentials,
+not found) are counted but not reported as errors.
+
+Telemetry only runs against TestZeus deployments (`TESTZEUS_BASE_URL` on `testzeus.app`). For
+any other base URL it is off.
+
+**Turn it off** with either variable in your MCP client config:
+
+```bash
+TESTZEUS_TELEMETRY=0   # also accepts false, no, off
+DO_NOT_TRACK=1         # TESTZEUS_TELEMETRY wins if both are set
+```
 
 ## Dependencies
 

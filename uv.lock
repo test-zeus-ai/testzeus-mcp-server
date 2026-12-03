@@ -1918,6 +1918,19 @@ wheels = [
 ]
 
 [[package]]
+name = "sentry-sdk"
+version = "3.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "certifi" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/63/94/c83bcad2118a98b6d4c2dd095323a5cc464f773531bbdc8daf4e8fbb3439/sentry_sdk-3.0.2.tar.gz", hash = "sha256:373f0a15aec8faccfac73bc5e2936224b3ed0802d4316065d418ff3898b9a2da", size = 894198, upload-time = "2026-11-30T08:53:53.106Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d1/4e/05c3d8e8df0d0b272ad6ee8ce2465ec7f4cae3bc6124151ff5771d353d6f/sentry_sdk-3.0.2-py3-none-any.whl", hash = "sha256:28d9a54cfd3a278618ebb883c1eb93957505f0688d4c15c8ffc9c56ec3bc7c19", size = 477926, upload-time = "2026-11-30T08:53:52.039Z" },
+]
+
+[[package]]
 name = "six"
 version = "1.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1954,12 +1967,13 @@ wheels = [
 
 [[package]]
 name = "testzeus-mcp-server"
-version = "2.0.4"
+version = "2.0.5"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "fastmcp" },
     { name = "python-dateutil" },
+    { name = "sentry-sdk" },
     { name = "testzeus-sdk" },
 ]
 
@@ -1987,7 +2001,8 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
     { name = "python-dateutil", specifier = ">=2.9.0.post0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.0" },
-    { name = "testzeus-sdk", specifier = ">=0.0.25,!=0.0.26" },
+    { name = "sentry-sdk", specifier = ">=3.0.2" },
+    { name = "testzeus-sdk", specifier = ">=0.0.35" },
     { name = "twine", marker = "extra == 'dev'", specifier = ">=4.0.0" },
 ]
 provides-extras = ["dev"]
@@ -2000,7 +2015,7 @@ dev = [
 
 [[package]]
 name = "testzeus-sdk"
-version = "0.0.25"
+version = "0.0.35"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -2012,9 +2027,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "toml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/17/bb/70500d1180f9ac3d5e64b2f8bd8f48f7be5b6383bdb907a8f6f5ceddc005/testzeus_sdk-0.0.25.tar.gz", hash = "sha256:32e9e300ed60ff2316768040048d69f3832468e047c00d6a9dd20b71c965c715", size = 75740, upload-time = "2026-07-16T09:14:23.872Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0e/b5/3dab45ea45b3c8d2e0644ac0a991990935d5c079dbde22be9b38c2bbc386/testzeus_sdk-0.0.35.tar.gz", hash = "sha256:69ccab101d089a51221b8e3d15dc5f87277c6dfe981944b09a053245e843d7fe", size = 93536, upload-time = "2026-12-03T07:06:19.145Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/34/29/9d755a989dfbd19c96ad9573742588a66171574c881477f08cbe380f2d27/testzeus_sdk-0.0.25-py3-none-any.whl", hash = "sha256:600d647f10981146433132e67a5bccdaccf7669ba6c60efcbcf3769cc0b9e4d6", size = 118079, upload-time = "2026-07-16T09:14:22.696Z" },
+    { url = "https://files.pythonhosted.org/packages/63/87/17891b560aedc7db0206113cb3bf0e0a385f7631ca841f6088b4a833ab67/testzeus_sdk-0.0.35-py3-none-any.whl", hash = "sha256:b1605919773778fa62a79d6f8884e7bcfb783161809f32ade353e1af75d64c6b", size = 134207, upload-time = "2026-12-03T07:06:18.223Z" },
 ]
 
 [[package]]

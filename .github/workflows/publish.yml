@@ -8,6 +8,8 @@ on:
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
+    env:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -47,4 +49,19 @@ jobs:
         env:
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: |
-          uv publish --token $PYPI_API_TOKEN 
+          uv publish --token $PYPI_API_TOKEN
+
+      - name: Read package version
+        id: version
+        run: |
+          echo "version=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
+
+      - name: Create Sentry release
+        if: ${{ env.SENTRY_AUTH_TOKEN != '' }}
+        uses: getsentry/action-release@v3
+        env:
+          SENTRY_ORG: testzeus
+          SENTRY_PROJECT: testzeus-clients
+        with:
+          release: testzeus-mcp-server@${{ steps.version.outputs.version }}
+          environment: production
