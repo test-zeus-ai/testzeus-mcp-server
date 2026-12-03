@@ -47,14 +47,14 @@ mcp = FastMCP("TestZeus MCP Server")
 ManualRun = Annotated[
     bool,
     Field(
-        description="If true, every test becomes a manual run assigned to you (the authenticated "
-        "user), who is emailed. A human tester must complete it in the TestZeus UI; it is not "
+        description="If true, every test becomes a manual run assigned to the authenticated user, "
+        "who is emailed. A human tester must complete it in the TestZeus UI; it is not "
         "awaited and never finishes by itself."
     ),
 ]
 MANUAL_RUN_NOTE = (
-    "This is a manual run: a person must complete it in the TestZeus UI (you were emailed); "
-    "it will not finish by itself, so do not wait for it."
+    "This is a manual run: a person must complete it in the TestZeus UI (the signed-in user "
+    "was emailed); it will not finish by itself, so do not wait for it."
 )
 
 # Global client instance

@@ -87,3 +87,10 @@ def test_manual_schema_tells_agents_a_human_must_finish(tool_name):
     manual = tools[tool_name].inputSchema["properties"]["manual"]
     assert manual["default"] is False
     assert "human tester must complete it" in manual["description"]
+
+
+def test_manual_wording_speaks_of_the_signed_in_user_not_the_agent():
+    assert "(the signed-in user was emailed)" in server.MANUAL_RUN_NOTE
+    assert "you were emailed" not in server.MANUAL_RUN_NOTE
+    description = server.ManualRun.__metadata__[0].description
+    assert "assigned to the authenticated user, who is emailed" in description

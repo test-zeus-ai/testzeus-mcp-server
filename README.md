@@ -238,7 +238,8 @@ Assistant: [Shows test run statuses and results]
 test a manual run assigned to you: you are emailed, the tool returns immediately, and the run stays
 open until a person completes it in the TestZeus UI. Test Blocks tests do not need a verifying run
 first, because nothing is replayed. If the server does not support manual runs, the SDK cancels
-what it just created and the tool returns an error. Requires `testzeus-sdk` 0.0.35 or later.
+what it just created and the tool returns an error. Requires the first `testzeus-sdk` release that
+includes manual runs (0.0.35 or later).
 
 ```text
 User: "Start a manual run of the checkout tests for release sign-off"
