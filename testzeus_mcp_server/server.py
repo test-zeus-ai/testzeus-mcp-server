@@ -24,12 +24,15 @@ Connected environments can be linked to both tests and environments for enhanced
 import json
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from dotenv import load_dotenv
 from mcp.server.fastmcp import Context
 from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import Field
 from testzeus_sdk.client import TestZeusClient
 
 from testzeus_mcp_server import test_blocks as test_blocks_ops
@@ -60,6 +63,35 @@ mcp = InstrumentedFastMCP(
         "one-action rewording, or dismiss_test_blocks_split, then verify again."
     ),
 )
+
+# A manual run waits for a person, so agents must not poll it as if it were automated.
+ManualRun = Annotated[
+    bool,
+    Field(
+        description="If true, every test becomes a manual run assigned to the authenticated user, "
+        "who is emailed. A human tester must complete it in the TestZeus UI; it is not "
+        "awaited and never finishes by itself."
+    ),
+]
+MANUAL_RUN_NOTE = (
+    "This is a manual run: a person must complete it in the TestZeus UI (the signed-in user "
+    "was emailed); it will not finish by itself, so do not wait for it."
+)
+
+# The SDK raises this when the server ignores the manual request; it cancels the run first.
+MANUAL_UNSUPPORTED = "does not support manual"
+
+
+@contextmanager
+def manual_unsupported_as_tool_error(manual: bool) -> Iterator[None]:
+    """Raise the SDK's unsupported-manual-runs error as a ToolError, an expected failure."""
+    try:
+        yield
+    except ValueError as exc:
+        if manual and MANUAL_UNSUPPORTED in str(exc):
+            raise ToolError(str(exc)) from None
+        raise
+
 
 # Global client instance
 testzeus_client: TestZeusClient | None = None
@@ -663,32 +695,43 @@ async def run_test(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Execute tests and start a test run group."""
+    """Execute tests and start a test run group.
+
+    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
+    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
     if test_ids and tags:
         raise ToolError("test_ids and tags cannot be used together, provide one of them.")
 
-    loaded = await _tests_for_run(test_ids, tags)
-    blocked = test_blocks_ops.not_ready_run_error(loaded)
-    if blocked:
-        return blocked
-    group = await testzeus_client.test_run_groups.create_and_execute(
-        name=name,
-        test_ids=test_ids,
-        execution_mode="lenient",  # Hardcoded to lenient
-        environment=environment,
-        tags=tags,
-        notification_channels=notification_channels,
-    )
+    # The gateway exempts manual groups from the readiness gate; a person runs them.
+    if not manual:
+        blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
+        if blocked:
+            return blocked
+    with manual_unsupported_as_tool_error(manual):
+        group = await testzeus_client.test_run_groups.create_and_execute(
+            name=name,
+            test_ids=test_ids,
+            execution_mode="lenient",  # Hardcoded to lenient
+            environment=environment,
+            tags=tags,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Started test run for test: {name}")
 
-    return f"Successfully started test run '{group.name}' with ID: {group.id}"
+    started = f"Successfully started test run '{group.name}' with ID: {group.id}"
+    if manual:
+        return f"{started}. {MANUAL_RUN_NOTE}"
+    return started
 
 
 # Test Run Management Tools
@@ -721,6 +764,8 @@ async def list_test_runs(
                 "name": run.name,
                 "status": run.status,
                 "test": run.test,
+                "executor": run.executor,
+                "assignee": run.assignee,
                 "start_time": str(getattr(run, "start_time", None)),
                 "end_time": str(getattr(run, "end_time", None)),
                 "created": str(run.created),
@@ -1013,27 +1058,37 @@ async def create_test_suite_run(
     input_values: dict[str, Any] | None = None,
     environment: str | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create a new test suite run in lenient mode."""
+    """Create a new test suite run in lenient mode.
+
+    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
+    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
     if testzeus_client is None:
         raise ToolError("Authentication failed - unable to connect to TestZeus")
 
-    run = await testzeus_client.test_suite_runs.run(
-        display_name=name,
-        test_suite=test_suite,
-        input_values=input_values,
-        environment=environment,
-        notification_channels=notification_channels,
-    )
+    with manual_unsupported_as_tool_error(manual):
+        run = await testzeus_client.test_suite_runs.run(
+            display_name=name,
+            test_suite=test_suite,
+            input_values=input_values,
+            environment=environment,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Created test suite run: {name}")
 
-    return f"Successfully created test suite run '{name}' with ID: {run.id}"
+    created = f"Successfully created test suite run '{name}' with ID: {run.id}"
+    if manual:
+        return f"{created}. {MANUAL_RUN_NOTE}"
+    return created
 
 
 @mcp.tool()
@@ -2460,32 +2515,43 @@ async def create_test_run_group(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create and execute a new test runs in TestZeus."""
+    """Create and execute a new test run group in TestZeus.
+
+    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
+    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
     if test_ids and tags:
         raise ToolError("test_ids and tags cannot be used together, provide one of them.")
 
-    loaded = await _tests_for_run(test_ids, tags)
-    blocked = test_blocks_ops.not_ready_run_error(loaded)
-    if blocked:
-        return blocked
-    group = await testzeus_client.test_run_groups.create_and_execute(
-        name=name,
-        test_ids=test_ids,
-        execution_mode="lenient",  # Hardcoded to lenient
-        environment=environment,
-        tags=tags,
-        notification_channels=notification_channels,
-    )
+    # The gateway exempts manual groups from the readiness gate; a person runs them.
+    if not manual:
+        blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
+        if blocked:
+            return blocked
+    with manual_unsupported_as_tool_error(manual):
+        group = await testzeus_client.test_run_groups.create_and_execute(
+            name=name,
+            test_ids=test_ids,
+            execution_mode="lenient",  # Hardcoded to lenient
+            environment=environment,
+            tags=tags,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Created test run group: {name}")
 
-    return f"Successfully created test run group '{name}' with ID: {group.id}"
+    created = f"Successfully created test run group '{name}' with ID: {group.id}"
+    if manual:
+        return f"{created}. {MANUAL_RUN_NOTE}"
+    return created
 
 
 @mcp.tool()
