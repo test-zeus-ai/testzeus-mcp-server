@@ -45,6 +45,29 @@ def _describe(exc: BaseException) -> str:
     return (str(exc) or type(exc).__name__)[:1000]
 
 
+# 403 codes for a workspace that retired AI Exploration, Manual runs or plain-language authoring.
+LEGACY_ENGINE_ERROR_CODES = frozenset(
+    {"AI_EXPLORATION_RETIRED", "MANUAL_RUNS_RETIRED", "LEGACY_AUTHORING_OFF"}
+)
+
+
+def _legacy_engine_error(exc: BaseException) -> str:
+    """``CODE: message`` for a refusal on a retired engine, else ``""``."""
+    code = getattr(exc, "code", "")
+    if code not in LEGACY_ENGINE_ERROR_CODES:
+        return ""
+    text = str(exc)
+    if text.startswith(f"{code}:"):
+        return text
+    body = getattr(exc, "body", None)
+    message = ""
+    if isinstance(body, dict):
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        nested = data.get("code") if isinstance(data.get("code"), dict) else {}
+        message = str(nested.get("message") or body.get("message") or "").strip()
+    return f"{code}: {message or text}"
+
+
 class InstrumentedFastMCP(FastMCP):
     def _client_info(self) -> Any:
         try:
@@ -76,7 +99,7 @@ class InstrumentedFastMCP(FastMCP):
                         span.status = "error"
                         if isinstance(root, EXPECTED_ERRORS):
                             outcome = "expected_error"
-                            message = _describe(root)
+                            message = _legacy_engine_error(root) or _describe(root)
                             if not isinstance(root, ToolError):
                                 message = f"{name} failed: {message}"
                             raise ToolError(message) from root
