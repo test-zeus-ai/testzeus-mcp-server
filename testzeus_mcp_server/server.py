@@ -24,12 +24,15 @@ Connected environments can be linked to both tests and environments for enhanced
 import json
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from dotenv import load_dotenv
 from mcp.server.fastmcp import Context
 from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import Field
 from testzeus_sdk.client import TestZeusClient
 
 from testzeus_mcp_server import test_blocks as test_blocks_ops
@@ -63,6 +66,47 @@ mcp = InstrumentedFastMCP(
         "and do not retry."
     ),
 )
+
+# A manual run waits for a person, so agents must not poll it as if it were automated.
+ManualRun = Annotated[
+    bool,
+    Field(
+        description="Deprecated. Manual testing is being retired; convert tests to Test Blocks "
+        "instead. If true, every test becomes a manual run assigned to the authenticated user, "
+        "who is emailed. A human tester must complete it in the TestZeus UI; it is not awaited "
+        "and never finishes by itself. A workspace that has retired manual runs refuses with "
+        "MANUAL_RUNS_RETIRED."
+    ),
+]
+MANUAL_RUN_NOTE = (
+    "This is a manual run: a person must complete it in the TestZeus UI (the signed-in user "
+    "was emailed); it will not finish by itself, so do not wait for it."
+)
+
+# The SDK raises this when the server ignores the manual request; it cancels the run first.
+MANUAL_UNSUPPORTED = "does not support manual"
+
+
+@contextmanager
+def manual_unsupported_as_tool_error(manual: bool) -> Iterator[None]:
+    """Raise the SDK's unsupported-manual-runs error as a ToolError, an expected failure."""
+    try:
+        yield
+    except ValueError as exc:
+        if manual and MANUAL_UNSUPPORTED in str(exc):
+            raise ToolError(str(exc)) from None
+        raise
+
+
+def _needs_conversion_count(group: Any) -> int:
+    metadata = getattr(group, "metadata", None)
+    if not isinstance(metadata, dict):
+        return 0
+    try:
+        return int(metadata.get("needs_conversion_count") or 0)
+    except (TypeError, ValueError):
+        return 0
+
 
 # Global client instance
 testzeus_client: TestZeusClient | None = None
@@ -666,31 +710,44 @@ async def run_test(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Execute tests and start a test run group."""
+    """Execute tests and start a test run group.
+
+    manual is deprecated: Manual testing is being retired in favour of Test Blocks. manual=True
+    makes every test a manual run assigned to the signed-in user, who is emailed; a person must
+    carry it out in TestZeus, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
     if test_ids and tags:
         raise ToolError("test_ids and tags cannot be used together, provide one of them.")
 
-    blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
-    if blocked:
-        return blocked
-    group = await testzeus_client.test_run_groups.create_and_execute(
-        name=name,
-        test_ids=test_ids,
-        execution_mode="lenient",  # Hardcoded to lenient
-        environment=environment,
-        tags=tags,
-        notification_channels=notification_channels,
-    )
+    # The gateway exempts manual groups from the readiness gate; a person runs them.
+    if not manual:
+        blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
+        if blocked:
+            return blocked
+    with manual_unsupported_as_tool_error(manual):
+        group = await testzeus_client.test_run_groups.create_and_execute(
+            name=name,
+            test_ids=test_ids,
+            execution_mode="lenient",  # Hardcoded to lenient
+            environment=environment,
+            tags=tags,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Started test run for test: {name}")
 
-    return f"Successfully started test run '{group.name}' with ID: {group.id}"
+    started = f"Successfully started test run '{group.name}' with ID: {group.id}"
+    if manual:
+        return f"{started}. {MANUAL_RUN_NOTE}"
+    return started
 
 
 # Test Run Management Tools
@@ -1017,27 +1074,38 @@ async def create_test_suite_run(
     input_values: dict[str, Any] | None = None,
     environment: str | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create a new test suite run in lenient mode."""
+    """Create a new test suite run in lenient mode.
+
+    manual is deprecated: Manual testing is being retired in favour of Test Blocks. manual=True
+    makes every test a manual run assigned to the signed-in user, who is emailed; a person must
+    carry it out in TestZeus, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
     if testzeus_client is None:
         raise ToolError("Authentication failed - unable to connect to TestZeus")
 
-    run = await testzeus_client.test_suite_runs.run(
-        display_name=name,
-        test_suite=test_suite,
-        input_values=input_values,
-        environment=environment,
-        notification_channels=notification_channels,
-    )
+    with manual_unsupported_as_tool_error(manual):
+        run = await testzeus_client.test_suite_runs.run(
+            display_name=name,
+            test_suite=test_suite,
+            input_values=input_values,
+            environment=environment,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Created test suite run: {name}")
 
-    return f"Successfully created test suite run '{name}' with ID: {run.id}"
+    created = f"Successfully created test suite run '{name}' with ID: {run.id}"
+    if manual:
+        return f"{created}. {MANUAL_RUN_NOTE}"
+    return created
 
 
 @mcp.tool()
@@ -2446,9 +2514,7 @@ async def get_test_run_group(test_run_group_id_or_name: str, ctx: Context = None
         "environment": getattr(group, "environment", None),
         "notification_channels": getattr(group, "notification_channels", []),
         "test_report_run": getattr(group, "test_report_run", None),
-        "needs_conversion_count": (getattr(group, "metadata", None) or {}).get(
-            "needs_conversion_count", 0
-        ),
+        "needs_conversion_count": _needs_conversion_count(group),
         "created": str(group.created),
         "updated": str(group.updated),
         "created_by": getattr(group, "created_by", None),
@@ -2457,7 +2523,16 @@ async def get_test_run_group(test_run_group_id_or_name: str, ctx: Context = None
     if ctx:
         await ctx.info(f"Retrieved test run group: {group.name}")
 
-    return f"Test run group details:\n{json.dumps(group_data, indent=2)}"
+    details = f"Test run group details:\n{json.dumps(group_data, indent=2)}"
+    needs_conversion = group_data["needs_conversion_count"]
+    if needs_conversion:
+        tests = "test" if needs_conversion == 1 else "tests"
+        return (
+            f"{needs_conversion} {tests} in this group did not run: they use AI Exploration or "
+            "Manual runs, which this workspace has retired. Do not read this group as a pass; "
+            f"convert those tests to Test Blocks to run them.\n{details}"
+        )
+    return details
 
 
 @mcp.tool()
@@ -2467,31 +2542,44 @@ async def create_test_run_group(
     environment: str | None = None,
     tags: list[str] | None = None,
     notification_channels: list[str] | None = None,
+    manual: ManualRun = False,
     ctx: Context = None,
 ) -> str:
-    """Create and execute a new test run group in TestZeus."""
+    """Create and execute a new test run group in TestZeus.
+
+    manual is deprecated: Manual testing is being retired in favour of Test Blocks. manual=True
+    makes every test a manual run assigned to the signed-in user, who is emailed; a person must
+    carry it out in TestZeus, so do not wait on it.
+    """
     if not await ensure_authenticated():
         await authenticate_testzeus()
 
     if test_ids and tags:
         raise ToolError("test_ids and tags cannot be used together, provide one of them.")
 
-    blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
-    if blocked:
-        return blocked
-    group = await testzeus_client.test_run_groups.create_and_execute(
-        name=name,
-        test_ids=test_ids,
-        execution_mode="lenient",  # Hardcoded to lenient
-        environment=environment,
-        tags=tags,
-        notification_channels=notification_channels,
-    )
+    # The gateway exempts manual groups from the readiness gate; a person runs them.
+    if not manual:
+        blocked = test_blocks_ops.not_ready_run_error(await _tests_for_run(test_ids, tags))
+        if blocked:
+            return blocked
+    with manual_unsupported_as_tool_error(manual):
+        group = await testzeus_client.test_run_groups.create_and_execute(
+            name=name,
+            test_ids=test_ids,
+            execution_mode="lenient",  # Hardcoded to lenient
+            environment=environment,
+            tags=tags,
+            notification_channels=notification_channels,
+            manual=manual,
+        )
 
     if ctx:
         await ctx.info(f"Created test run group: {name}")
 
-    return f"Successfully created test run group '{name}' with ID: {group.id}"
+    created = f"Successfully created test run group '{name}' with ID: {group.id}"
+    if manual:
+        return f"{created}. {MANUAL_RUN_NOTE}"
+    return created
 
 
 @mcp.tool()
@@ -2912,9 +3000,7 @@ async def get_test_run_group_resource(test_run_group_id: str) -> str:
         "environment": getattr(group, "environment", None),
         "notification_channels": getattr(group, "notification_channels", []),
         "test_report_run": getattr(group, "test_report_run", None),
-        "needs_conversion_count": (getattr(group, "metadata", None) or {}).get(
-            "needs_conversion_count", 0
-        ),
+        "needs_conversion_count": _needs_conversion_count(group),
         "created": str(group.created),
         "updated": str(group.updated),
         "created_by": getattr(group, "created_by", None),

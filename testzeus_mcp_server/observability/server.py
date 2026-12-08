@@ -51,10 +51,15 @@ LEGACY_ENGINE_ERROR_CODES = frozenset(
 )
 
 
+def _legacy_engine_code(exc: BaseException) -> str:
+    code = getattr(exc, "code", "")
+    return code if isinstance(code, str) and code in LEGACY_ENGINE_ERROR_CODES else ""
+
+
 def _legacy_engine_error(exc: BaseException) -> str:
     """``CODE: message`` for a refusal on a retired engine, else ``""``."""
-    code = getattr(exc, "code", "")
-    if code not in LEGACY_ENGINE_ERROR_CODES:
+    code = _legacy_engine_code(exc)
+    if not code:
         return ""
     text = str(exc)
     if text.startswith(f"{code}:"):
@@ -66,6 +71,10 @@ def _legacy_engine_error(exc: BaseException) -> str:
         nested = data.get("code") if isinstance(data.get("code"), dict) else {}
         message = str(nested.get("message") or body.get("message") or "").strip()
     return f"{code}: {message or text}"
+
+
+def _is_expected(exc: BaseException) -> bool:
+    return isinstance(exc, EXPECTED_ERRORS) or bool(_legacy_engine_code(exc))
 
 
 class InstrumentedFastMCP(FastMCP):
@@ -97,7 +106,7 @@ class InstrumentedFastMCP(FastMCP):
                         root = _root_cause(exc)
                         error_class = type(root).__name__
                         span.status = "error"
-                        if isinstance(root, EXPECTED_ERRORS):
+                        if _is_expected(root):
                             outcome = "expected_error"
                             message = _legacy_engine_error(root) or _describe(root)
                             if not isinstance(root, ToolError):
@@ -131,7 +140,7 @@ class InstrumentedFastMCP(FastMCP):
                             return await result if inspect.isawaitable(result) else result
                         except Exception as exc:
                             span.status = "error"
-                            if not isinstance(exc, EXPECTED_ERRORS):
+                            if not _is_expected(exc):
                                 sentry_sdk.capture_exception(exc)
                             raise
 

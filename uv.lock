@@ -2002,7 +2002,7 @@ requires-dist = [
     { name = "python-dateutil", specifier = ">=2.9.0.post0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.0" },
     { name = "sentry-sdk", specifier = ">=3.0.2" },
-    { name = "testzeus-sdk", specifier = ">=0.0.35" },
+    { name = "testzeus-sdk", specifier = ">=0.0.36" },
     { name = "twine", marker = "extra == 'dev'", specifier = ">=4.0.0" },
 ]
 provides-extras = ["dev"]
@@ -2015,7 +2015,7 @@ dev = [
 
 [[package]]
 name = "testzeus-sdk"
-version = "0.0.35"
+version = "0.0.36"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -2027,9 +2027,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "toml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0e/b5/3dab45ea45b3c8d2e0644ac0a991990935d5c079dbde22be9b38c2bbc386/testzeus_sdk-0.0.35.tar.gz", hash = "sha256:69ccab101d089a51221b8e3d15dc5f87277c6dfe981944b09a053245e843d7fe", size = 93536, upload-time = "2026-12-03T07:06:19.145Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fa/87/80a5b3c26e6b56095c0a0c3f559f1e21ff2636709e05dc4cf52ba127dbaf/testzeus_sdk-0.0.36.tar.gz", hash = "sha256:415274958fa5fa304cf3269d75fbeedc4c5a3aa8ea28b82cce9340dac32ce313", size = 95841, upload-time = "2026-12-04T02:17:16.265Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/63/87/17891b560aedc7db0206113cb3bf0e0a385f7631ca841f6088b4a833ab67/testzeus_sdk-0.0.35-py3-none-any.whl", hash = "sha256:b1605919773778fa62a79d6f8884e7bcfb783161809f32ade353e1af75d64c6b", size = 134207, upload-time = "2026-12-03T07:06:18.223Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/15/43dc60c51f97104651eaa3095ee215903df5418d5c18af0c3734d95f700d/testzeus_sdk-0.0.36-py3-none-any.whl", hash = "sha256:43f1c01aaa6a73ca6944419016c7e39a8d9f1a24667bb05370519ac31ad44fad", size = 136179, upload-time = "2026-12-04T02:17:14.929Z" },
 ]
 
 [[package]]
