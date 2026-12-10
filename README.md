@@ -234,17 +234,24 @@ User: "Check the status of recent test runs"
 Assistant: [Shows test run statuses and results]
 ```
 
-`run_test`, `create_test_run_group` and `create_test_suite_run` take `manual=true` to make every
-test a manual run assigned to you: you are emailed, the tool returns immediately, and the run stays
-open until a person completes it in the TestZeus UI. Test Blocks tests do not need a verifying run
-first, because nothing is replayed. If the server does not support manual runs, the SDK cancels
-what it just created and the tool returns an error. Requires the first `testzeus-sdk` release that
-includes manual runs (0.0.36 or later).
+`run_test`, `create_test_run_group` and `create_test_suite_run` start the run and return at once;
+they never name an engine, so the platform picks one for each test. Manual runs and AI Exploration
+are being retired in favour of Test Blocks. In a workspace that has retired them the tool returns an
+error naming the code and the platform's message, for example `AI_EXPLORATION_RETIRED: AI
+Exploration runs are no longer available in your workspace. Convert this test to Test Blocks to run
+it.` The other codes are `MANUAL_RUNS_RETIRED` (a manual run) and `LEGACY_AUTHORING_OFF` (a new
+plain-language test or test generation). These refusals are expected and are not reported to Sentry.
 
-```text
-User: "Start a manual run of the checkout tests for release sign-off"
-Assistant: [Calls run_test with manual=true; you get an email and complete each run in TestZeus]
-```
+A test that could only run on a retired engine is started and then cancelled. `get_test_run_group`
+returns the group's `needs_conversion_count` (read from the group's `metadata`) and, when it is above
+zero, starts its answer by saying how many tests did not run and need converting to Test Blocks. No
+tool waits for a group to finish, so check that before reading a finished group as a pass.
+
+The three tools still take `manual=true`, but it is deprecated and will be removed once Manual runs
+are retired everywhere. It makes every test a manual run assigned to you: you are emailed, the tool
+returns immediately, and the run stays open until a person completes it in the TestZeus UI. Test
+Blocks tests do not need a verifying run first, because nothing is replayed. A workspace that has
+retired Manual runs refuses with `MANUAL_RUNS_RETIRED`.
 
 #### Managing Test Suites
 ```text

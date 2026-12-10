@@ -49,18 +49,24 @@ load_dotenv()
 mcp = InstrumentedFastMCP(
     "TestZeus MCP Server",
     instructions=(
-        "Creating a test: Test Blocks is the default. When the user asks to create, write, or "
-        "add a test or test case and does not name Gherkin, use create_test_blocks, "
-        "add_test_blocks_step (plain-English instruction, no source), verify_test_blocks, "
-        "save_test_blocks, then live_run_test_blocks. Do not ask which kind. Use create_test or"
-        " generate_test only when the user names Gherkin, a feature file, Given/When/Then, or "
-        "Magic Test. When verify fails, read failed_steps[].failure (or get_test_blocks "
+        "Creating a test: use the Test Blocks tools first. Test Blocks is the default and the "
+        "only engine going forward. When the user asks to create, write, or add a test or test "
+        "case, use create_test_blocks, add_test_blocks_step (plain-English instruction, no "
+        "source), verify_test_blocks, save_test_blocks, then live_run_test_blocks. Do not ask "
+        "which kind. For Magic Test, call generate_test with target='test_blocks'. Plain-language"
+        " (Gherkin) authoring is being retired: use create_test, or generate_test with "
+        "target='gherkin', only when the user names Gherkin, a feature file, or Given/When/Then "
+        "and the workspace still allows plain-language authoring. When verify fails, read "
+        "failed_steps[].failure (or get_test_blocks "
         "blocks[].authoring_progress.failure), fix the step in plain English with "
         "update_test_blocks_step or add_test_blocks_step, and verify again. Do not write step "
         "code to force a pass. Write each browser step as one action (one click, one field, "
         "one check), as the Test Blocks builder requires. When verify returns status "
         "split_review, resolve each held step with apply_test_blocks_split (preferred), a "
-        "one-action rewording, or dismiss_test_blocks_split, then verify again."
+        "one-action rewording, or dismiss_test_blocks_split, then verify again. A tool error "
+        "naming AI_EXPLORATION_RETIRED, MANUAL_RUNS_RETIRED or LEGACY_AUTHORING_OFF means the "
+        "workspace retired that engine: tell the user, offer to rebuild the test in Test Blocks, "
+        "and do not retry."
     ),
 )
 
@@ -68,9 +74,11 @@ mcp = InstrumentedFastMCP(
 ManualRun = Annotated[
     bool,
     Field(
-        description="If true, every test becomes a manual run assigned to the authenticated user, "
-        "who is emailed. A human tester must complete it in the TestZeus UI; it is not "
-        "awaited and never finishes by itself."
+        description="Deprecated. Manual testing is being retired; convert tests to Test Blocks "
+        "instead. If true, every test becomes a manual run assigned to the authenticated user, "
+        "who is emailed. A human tester must complete it in the TestZeus UI; it is not awaited "
+        "and never finishes by itself. A workspace that has retired manual runs refuses with "
+        "MANUAL_RUNS_RETIRED."
     ),
 ]
 MANUAL_RUN_NOTE = (
@@ -91,6 +99,16 @@ def manual_unsupported_as_tool_error(manual: bool) -> Iterator[None]:
         if manual and MANUAL_UNSUPPORTED in str(exc):
             raise ToolError(str(exc)) from None
         raise
+
+
+def _needs_conversion_count(group: Any) -> int:
+    metadata = getattr(group, "metadata", None)
+    if not isinstance(metadata, dict):
+        return 0
+    try:
+        return int(metadata.get("needs_conversion_count") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 # Global client instance
@@ -244,10 +262,11 @@ async def create_test(
     execution_mode: Literal["lenient", "strict"] = "lenient",
     ctx: Context = None,
 ) -> str:
-    """Create a Gherkin (Hercules) test in TestZeus. Only when the user asks for Gherkin.
+    """Create a plain-language (Gherkin) test in TestZeus. Only when the user asks for Gherkin.
 
-    Test Blocks is the default for a new test: unless the user names Gherkin, a feature file,
-    or Given/When/Then, use create_test_blocks instead.
+    Plain-language authoring is being retired: a workspace with it off refuses this with
+    LEGACY_AUTHORING_OFF. Test Blocks is the default for a new test: unless the user names
+    Gherkin, a feature file, or Given/When/Then, use create_test_blocks instead.
     testing_type defaults to 'web'. When set to 'mobile', an environment reference is required.
     """
     if testing_type == "mobile" and not environment:
@@ -700,8 +719,9 @@ async def run_test(
 ) -> str:
     """Execute tests and start a test run group.
 
-    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
-    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    manual is deprecated: Manual testing is being retired in favour of Test Blocks. manual=True
+    makes every test a manual run assigned to the signed-in user, who is emailed; a person must
+    carry it out in TestZeus, so do not wait on it.
     """
     if not await ensure_authenticated():
         await authenticate_testzeus()
@@ -1063,8 +1083,9 @@ async def create_test_suite_run(
 ) -> str:
     """Create a new test suite run in lenient mode.
 
-    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
-    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    manual is deprecated: Manual testing is being retired in favour of Test Blocks. manual=True
+    makes every test a manual run assigned to the signed-in user, who is emailed; a person must
+    carry it out in TestZeus, so do not wait on it.
     """
     if not await ensure_authenticated():
         await authenticate_testzeus()
@@ -2497,6 +2518,7 @@ async def get_test_run_group(test_run_group_id_or_name: str, ctx: Context = None
         "environment": getattr(group, "environment", None),
         "notification_channels": getattr(group, "notification_channels", []),
         "test_report_run": getattr(group, "test_report_run", None),
+        "needs_conversion_count": _needs_conversion_count(group),
         "created": str(group.created),
         "updated": str(group.updated),
         "created_by": getattr(group, "created_by", None),
@@ -2505,7 +2527,16 @@ async def get_test_run_group(test_run_group_id_or_name: str, ctx: Context = None
     if ctx:
         await ctx.info(f"Retrieved test run group: {group.name}")
 
-    return f"Test run group details:\n{json.dumps(group_data, indent=2)}"
+    details = f"Test run group details:\n{json.dumps(group_data, indent=2)}"
+    needs_conversion = group_data["needs_conversion_count"]
+    if needs_conversion:
+        tests = "test" if needs_conversion == 1 else "tests"
+        return (
+            f"{needs_conversion} {tests} in this group did not run: they use AI Exploration or "
+            "Manual runs, which this workspace has retired. Do not read this group as a pass; "
+            f"convert those tests to Test Blocks to run them.\n{details}"
+        )
+    return details
 
 
 @mcp.tool()
@@ -2520,8 +2551,9 @@ async def create_test_run_group(
 ) -> str:
     """Create and execute a new test run group in TestZeus.
 
-    manual=True makes every test a manual run assigned to the signed-in user, who is emailed.
-    A person must carry it out in TestZeus; it never finishes on its own, so do not wait on it.
+    manual is deprecated: Manual testing is being retired in favour of Test Blocks. manual=True
+    makes every test a manual run assigned to the signed-in user, who is emailed; a person must
+    carry it out in TestZeus, so do not wait on it.
     """
     if not await ensure_authenticated():
         await authenticate_testzeus()
@@ -2972,6 +3004,7 @@ async def get_test_run_group_resource(test_run_group_id: str) -> str:
         "environment": getattr(group, "environment", None),
         "notification_channels": getattr(group, "notification_channels", []),
         "test_report_run": getattr(group, "test_report_run", None),
+        "needs_conversion_count": _needs_conversion_count(group),
         "created": str(group.created),
         "updated": str(group.updated),
         "created_by": getattr(group, "created_by", None),
@@ -4130,6 +4163,8 @@ def _preview_text(value: Any, limit: int = 4000) -> Any:
 
 # ---------------------------- AI test generator ----------------------------
 
+GENERATION_TYPES = {"test_blocks": "magic_test_blocks", "gherkin": "magic_test"}
+
 
 @mcp.tool()
 async def generate_test(
@@ -4140,12 +4175,14 @@ async def generate_test(
     num_of_testcases: int | None = None,
     reasoning_effort: Literal["low", "medium", "high"] = "medium",
     submit: bool = True,
+    target: Literal["test_blocks", "gherkin"] | None = None,
     ctx: Context = None,
 ) -> str:
-    """Generate Gherkin test case(s) from a natural-language prompt using the TestZeus AI generator.
+    """Generate test case(s) from a natural-language prompt with Magic Test (the AI generator).
 
-    Only when the user asks for Gherkin or Magic Test; a new test is a Test Blocks test
-    (create_test_blocks).
+    target picks the output: 'test_blocks' (preferred) or 'gherkin'. Leave it unset to let the
+    workspace decide; a workspace with plain-language authoring off always generates Test
+    Blocks. To build a single test step by step, use create_test_blocks instead.
 
     Creates a tests_ai_generator record; with submit=True the platform runs generation.
     """
@@ -4167,6 +4204,9 @@ async def generate_test(
         data["test_data"] = test_data
     if num_of_testcases is not None:
         data["num_of_testcases"] = num_of_testcases
+    if target is not None:
+        data["type"] = GENERATION_TYPES[target]
+        data["metadata"] = {"generation_target": target}
     gen = await testzeus_client.tests_ai_generator.create(data)
     if ctx:
         await ctx.info("Submitted AI test generation request")
