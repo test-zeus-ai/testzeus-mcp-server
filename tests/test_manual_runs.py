@@ -254,3 +254,31 @@ def test_get_test_run_group_without_conversions_only_lists_details(monkeypatch, 
     result = asyncio.run(server.get_test_run_group("group_1"))
     assert result.startswith("Test run group details:")
     assert '"needs_conversion_count": 0' in result
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        (None, {}),
+        (
+            "test_blocks",
+            {"type": "magic_test_blocks", "metadata": {"generation_target": "test_blocks"}},
+        ),
+        ("gherkin", {"type": "magic_test", "metadata": {"generation_target": "gherkin"}}),
+    ],
+)
+def test_generate_test_target_sets_type_and_metadata(monkeypatch, target, expected):
+    generator = SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(id="gen_1")))
+    monkeypatch.setattr(server, "testzeus_client", SimpleNamespace(tests_ai_generator=generator))
+    monkeypatch.setattr(server, "ensure_authenticated", AsyncMock(return_value=True))
+
+    asyncio.run(server.generate_test(user_prompt="Log in", target=target))
+
+    sent = generator.create.call_args.args[0]
+    assert {key: sent[key] for key in ("type", "metadata") if key in sent} == expected
+
+
+def test_agent_instructions_put_test_blocks_first():
+    instructions = server.mcp.instructions
+    assert instructions.index("create_test_blocks") < instructions.index("create_test,")
+    assert "still allows plain-language authoring" in instructions

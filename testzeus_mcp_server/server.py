@@ -49,12 +49,15 @@ load_dotenv()
 mcp = InstrumentedFastMCP(
     "TestZeus MCP Server",
     instructions=(
-        "Creating a test: Test Blocks is the default. When the user asks to create, write, or "
-        "add a test or test case and does not name Gherkin, use create_test_blocks, "
-        "add_test_blocks_step (plain-English instruction, no source), verify_test_blocks, "
-        "save_test_blocks, then live_run_test_blocks. Do not ask which kind. Use create_test or"
-        " generate_test only when the user names Gherkin, a feature file, Given/When/Then, or "
-        "Magic Test. When verify fails, read failed_steps[].failure (or get_test_blocks "
+        "Creating a test: use the Test Blocks tools first. Test Blocks is the default and the "
+        "only engine going forward. When the user asks to create, write, or add a test or test "
+        "case, use create_test_blocks, add_test_blocks_step (plain-English instruction, no "
+        "source), verify_test_blocks, save_test_blocks, then live_run_test_blocks. Do not ask "
+        "which kind. For Magic Test, call generate_test with target='test_blocks'. Plain-language"
+        " (Gherkin) authoring is being retired: use create_test, or generate_test with "
+        "target='gherkin', only when the user names Gherkin, a feature file, or Given/When/Then "
+        "and the workspace still allows plain-language authoring. When verify fails, read "
+        "failed_steps[].failure (or get_test_blocks "
         "blocks[].authoring_progress.failure), fix the step in plain English with "
         "update_test_blocks_step or add_test_blocks_step, and verify again. Do not write step "
         "code to force a pass. Write each browser step as one action (one click, one field, "
@@ -259,10 +262,11 @@ async def create_test(
     execution_mode: Literal["lenient", "strict"] = "lenient",
     ctx: Context = None,
 ) -> str:
-    """Create a Gherkin (Hercules) test in TestZeus. Only when the user asks for Gherkin.
+    """Create a plain-language (Gherkin) test in TestZeus. Only when the user asks for Gherkin.
 
-    Test Blocks is the default for a new test: unless the user names Gherkin, a feature file,
-    or Given/When/Then, use create_test_blocks instead.
+    Plain-language authoring is being retired: a workspace with it off refuses this with
+    LEGACY_AUTHORING_OFF. Test Blocks is the default for a new test: unless the user names
+    Gherkin, a feature file, or Given/When/Then, use create_test_blocks instead.
     testing_type defaults to 'web'. When set to 'mobile', an environment reference is required.
     """
     if testing_type == "mobile" and not environment:
@@ -4159,6 +4163,8 @@ def _preview_text(value: Any, limit: int = 4000) -> Any:
 
 # ---------------------------- AI test generator ----------------------------
 
+GENERATION_TYPES = {"test_blocks": "magic_test_blocks", "gherkin": "magic_test"}
+
 
 @mcp.tool()
 async def generate_test(
@@ -4169,12 +4175,14 @@ async def generate_test(
     num_of_testcases: int | None = None,
     reasoning_effort: Literal["low", "medium", "high"] = "medium",
     submit: bool = True,
+    target: Literal["test_blocks", "gherkin"] | None = None,
     ctx: Context = None,
 ) -> str:
-    """Generate Gherkin test case(s) from a natural-language prompt using the TestZeus AI generator.
+    """Generate test case(s) from a natural-language prompt with Magic Test (the AI generator).
 
-    Only when the user asks for Gherkin or Magic Test; a new test is a Test Blocks test
-    (create_test_blocks).
+    target picks the output: 'test_blocks' (preferred) or 'gherkin'. Leave it unset to let the
+    workspace decide; a workspace with plain-language authoring off always generates Test
+    Blocks. To build a single test step by step, use create_test_blocks instead.
 
     Creates a tests_ai_generator record; with submit=True the platform runs generation.
     """
@@ -4196,6 +4204,9 @@ async def generate_test(
         data["test_data"] = test_data
     if num_of_testcases is not None:
         data["num_of_testcases"] = num_of_testcases
+    if target is not None:
+        data["type"] = GENERATION_TYPES[target]
+        data["metadata"] = {"generation_target": target}
     gen = await testzeus_client.tests_ai_generator.create(data)
     if ctx:
         await ctx.info("Submitted AI test generation request")
