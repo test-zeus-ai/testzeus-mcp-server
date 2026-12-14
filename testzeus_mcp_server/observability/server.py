@@ -45,6 +45,38 @@ def _describe(exc: BaseException) -> str:
     return (str(exc) or type(exc).__name__)[:1000]
 
 
+# 403 codes for a workspace that retired AI Exploration, Manual runs or plain-language authoring.
+LEGACY_ENGINE_ERROR_CODES = frozenset(
+    {"AI_EXPLORATION_RETIRED", "MANUAL_RUNS_RETIRED", "LEGACY_AUTHORING_OFF"}
+)
+
+
+def _legacy_engine_code(exc: BaseException) -> str:
+    code = getattr(exc, "code", "")
+    return code if isinstance(code, str) and code in LEGACY_ENGINE_ERROR_CODES else ""
+
+
+def _legacy_engine_error(exc: BaseException) -> str:
+    """``CODE: message`` for a refusal on a retired engine, else ``""``."""
+    code = _legacy_engine_code(exc)
+    if not code:
+        return ""
+    text = str(exc)
+    if text.startswith(f"{code}:"):
+        return text
+    body = getattr(exc, "body", None)
+    message = ""
+    if isinstance(body, dict):
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        nested = data.get("code") if isinstance(data.get("code"), dict) else {}
+        message = str(nested.get("message") or body.get("message") or "").strip()
+    return f"{code}: {message or text}"
+
+
+def _is_expected(exc: BaseException) -> bool:
+    return isinstance(exc, EXPECTED_ERRORS) or bool(_legacy_engine_code(exc))
+
+
 class InstrumentedFastMCP(FastMCP):
     def _client_info(self) -> Any:
         try:
@@ -74,9 +106,9 @@ class InstrumentedFastMCP(FastMCP):
                         root = _root_cause(exc)
                         error_class = type(root).__name__
                         span.status = "error"
-                        if isinstance(root, EXPECTED_ERRORS):
+                        if _is_expected(root):
                             outcome = "expected_error"
-                            message = _describe(root)
+                            message = _legacy_engine_error(root) or _describe(root)
                             if not isinstance(root, ToolError):
                                 message = f"{name} failed: {message}"
                             raise ToolError(message) from root
@@ -108,7 +140,7 @@ class InstrumentedFastMCP(FastMCP):
                             return await result if inspect.isawaitable(result) else result
                         except Exception as exc:
                             span.status = "error"
-                            if not isinstance(exc, EXPECTED_ERRORS):
+                            if not _is_expected(exc):
                                 sentry_sdk.capture_exception(exc)
                             raise
 
