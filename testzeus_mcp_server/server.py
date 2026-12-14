@@ -32,7 +32,7 @@ from typing import Annotated, Any, Literal
 from dotenv import load_dotenv
 from mcp.server.fastmcp import Context
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from testzeus_sdk.client import TestZeusClient
 
 from testzeus_mcp_server import test_blocks as test_blocks_ops
@@ -63,6 +63,27 @@ mcp = InstrumentedFastMCP(
         "one-action rewording, or dismiss_test_blocks_split, then verify again."
     ),
 )
+
+
+class InputVariable(BaseModel):
+    """One test input variable, as the TestZeus UI stores it."""
+
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+    parameter: str = Field(min_length=1, description="Variable name that steps refer to.")
+    value: str = Field(description="Default value, as text.")
+    type: Literal["variable", "secret"] = Field(
+        default="variable", description="'secret' hides the value in the UI and reports."
+    )
+
+
+class InputVariables(BaseModel):
+    """A test's default input variables: {"items": [{"parameter", "value", "type"}]}."""
+
+    items: list[InputVariable] = Field(
+        description="The full list of variables; it replaces the test's current list."
+    )
+
 
 # A manual run waits for a person, so agents must not poll it as if it were automated.
 ManualRun = Annotated[
@@ -239,7 +260,7 @@ async def create_test(
     test_data: list[str] | None = None,
     tags: list[str] | None = None,
     environment: str | None = None,
-    test_params: dict[str, Any] | None = None,
+    test_params: InputVariables | None = None,
     output_schema: dict[str, Any] | None = None,
     execution_mode: Literal["lenient", "strict"] = "lenient",
     ctx: Context = None,
@@ -260,7 +281,7 @@ async def create_test(
         name=name,
         test_feature=test_feature,
         testing_type=testing_type,
-        test_params=test_params,
+        test_params=test_params.model_dump() if test_params else None,
         test_data=test_data,
         tags=tags,
         environment=environment,
@@ -283,7 +304,7 @@ async def update_test(
     test_data: list[str] | None = None,
     tags: list[str] | None = None,
     environment: str | None = None,
-    test_params: dict[str, Any] | None = None,
+    test_params: InputVariables | None = None,
     output_schema: dict[str, Any] | None = None,
     execution_mode: Literal["lenient", "strict"] | None = None,
     ctx: Context = None,
@@ -312,7 +333,7 @@ async def update_test(
     if environment is not None:
         data["environment"] = environment
     if test_params is not None:
-        data["test_params"] = test_params
+        data["test_params"] = test_params.model_dump()
     if output_schema is not None:
         data["output_schema"] = output_schema
     if execution_mode is not None:
